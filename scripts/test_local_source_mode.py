@@ -36,6 +36,7 @@ class LocalSourceModeTests(unittest.TestCase):
         self.assertIn("warehouse", manifest["projects"]["chat"]["repositories"])
         self.assertIn("warehouse-api", manifest["projects"]["project"]["services"])
         self.assertIn("node-api", manifest["projects"]["wallet"]["services"])
+        self.assertNotIn("warehouse-admin", manifest["projects"]["wallet"]["services"])
         self.assertIn("node-web", manifest["projects"]["router"]["services"])
 
     def test_local_manager_and_readiness_have_help(self):
