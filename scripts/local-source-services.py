@@ -466,7 +466,12 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int]) -> t
     if name == "router-web":
         return repo("router") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["ROUTER_WEB_URL"])], {"VITE_SERVER": f"http://127.0.0.1:{ports['ROUTER_BASE_URL']}"}
     if name in {"warehouse-api", "warehouse-webdav", "warehouse-admin"}:
-        return repo("warehouse"), ["bin/warehouse", "--config", str(repo("warehouse") / "config.yaml")], {}
+        # Local-source fixtures do not need the S3 listener, and inheriting a
+        # deployed warehouse config may enable it without its environment-only
+        # credential master key. Keep S3 disabled for the isolated test service.
+        return repo("warehouse"), ["bin/warehouse", "--config", str(repo("warehouse") / "config.yaml")], {
+            "WAREHOUSE_S3_ENABLED": "false",
+        }
     if name == "warehouse-web":
         return repo("warehouse") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["WAREHOUSE_BASE_URL"])], {"VITE_API_BASE": f"http://127.0.0.1:{ports['WAREHOUSE_WEBDAV_URL']}"}
     if name == "chat-web":
@@ -706,7 +711,9 @@ def start(args: argparse.Namespace) -> int:
             if name in middleware_names:
                 continue
             group = name.split("-", 1)[0]
-            if group in {"warehouse", "social"} and group in started_groups:
+            if group == "social" and group in started_groups:
+                continue
+            if name in {"warehouse-webdav", "warehouse-admin"} and "warehouse" in started_groups:
                 continue
             info = command_for(name, sources, ports)
             if info is None:

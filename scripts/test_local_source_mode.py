@@ -36,6 +36,7 @@ class LocalSourceModeTests(unittest.TestCase):
         self.assertIn("warehouse", manifest["projects"]["chat"]["repositories"])
         self.assertIn("warehouse-api", manifest["projects"]["project"]["services"])
         self.assertIn("node-api", manifest["projects"]["wallet"]["services"])
+        self.assertNotIn("warehouse-admin", manifest["projects"]["wallet"]["services"])
         self.assertIn("node-web", manifest["projects"]["router"]["services"])
 
     def test_local_manager_and_readiness_have_help(self):
@@ -73,6 +74,18 @@ class LocalSourceModeTests(unittest.TestCase):
     def test_service_start_wait_has_migration_headroom(self):
         source = (ROOT / "scripts/local-source-services.py").read_text()
         self.assertIn('TESTER_LOCAL_SERVICE_START_TIMEOUT", "300"', source)
+
+    def test_local_warehouse_fixture_disables_s3_without_master_key(self):
+        manager = load_manager()
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder) / "warehouse"
+            repo.mkdir()
+            sources = {"warehouse": repo}
+            cwd, command, env = manager.command_for("warehouse-api", sources, manager.DEFAULT_PORTS)
+
+        self.assertEqual(cwd, repo)
+        self.assertEqual(command[0], "bin/warehouse")
+        self.assertEqual(env["WAREHOUSE_S3_ENABLED"], "false")
 
     def test_node_local_config_rewrites_identity_origins_with_isolated_ports(self):
         manager = load_manager()
