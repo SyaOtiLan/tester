@@ -127,13 +127,11 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 仓库可以通过审�
     // Trigger eth_requestAccounts in the page. We do this directly so the
     // test doesn't depend on warehouse's UI being in a particular state
     // — what we're proving is that approval flow works end-to-end.
-    const accountsPromise = dapp.evaluate(async () => {
-      try {
-        const accs = await (globalThis as any).ethereum.request({ method: 'eth_requestAccounts' });
-        return { ok: true, accounts: accs };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
+    await dapp.evaluate(() => {
+      void (globalThis as any).ethereum
+        .request({ method: 'eth_requestAccounts' })
+        .then((accounts: unknown[]) => sessionStorage.setItem('__walletAccounts', JSON.stringify(accounts)))
+        .catch((error: unknown) => sessionStorage.setItem('__walletAccountsError', String(error)));
     });
 
     // The wallet opens an approval window — capture it and approve.
@@ -143,12 +141,14 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 仓库可以通过审�
     // approval view (#approveConnect is the canonical id).
     await approval.locator('#approveConnect').click({ timeout: 10_000 });
 
-    const result = await accountsPromise;
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.accounts).toHaveLength(1);
-      expect(result.accounts[0]).toMatch(/^0x[\da-fA-F]{40}$/);
-    }
+    await expect.poll(async () =>
+      dapp.evaluate(() => sessionStorage.getItem('__walletAccounts')),
+    ).not.toBeNull();
+    const accounts = await dapp.evaluate(() =>
+      JSON.parse(sessionStorage.getItem('__walletAccounts') || '[]'),
+    );
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatch(/^0x[\da-fA-F]{40}$/);
   } finally {
     await teardownWalletContext(ctx);
   }

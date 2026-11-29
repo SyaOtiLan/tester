@@ -48,6 +48,9 @@ test(localizedTitle("【转账与交易 / UI】 Solana-模式费用估算显示 
 
     // -- Step 2: switch to Solana mainnet -------------------------------------
     await sendSw(popup, 'SWITCH_NETWORK', { networkKey: 'solanaMainnet' });
+    await recorder.step(popup, '切到 Solana 主网后页面', {
+      note: '等待钱包刷新当前网络和首页操作入口。',
+    });
 
     // -- Step 3: open the transfer screen and verify fee text -----------------
     await byId(popup, 'transferBtn').click();
