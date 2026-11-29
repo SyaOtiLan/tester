@@ -711,7 +711,9 @@ def start(args: argparse.Namespace) -> int:
             if name in middleware_names:
                 continue
             group = name.split("-", 1)[0]
-            if group in {"warehouse", "social"} and group in started_groups:
+            if group == "social" and group in started_groups:
+                continue
+            if name in {"warehouse-webdav", "warehouse-admin"} and "warehouse" in started_groups:
                 continue
             info = command_for(name, sources, ports)
             if info is None:
