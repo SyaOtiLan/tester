@@ -1,5 +1,5 @@
 /**
- * router — wallet SIWE negative / nonce-lifecycle contract.
+ * router — wallet message-signature negative / nonce-lifecycle contract.
  *
  * The custom-format challenge → verify flow returns the proto envelope
  * `{ success, message, data }` (HTTP 200 even on failure — there is NO top-level
@@ -44,7 +44,7 @@ interface ProtoEnvelope {
 }
 
 // RT-API-009 (P0)
-test(localizedTitle("【钱包自定义 SIWE 鉴权 / DAPP】 验证拒绝来自错误私钥的签名（未颁发令牌）", "verify rejects a signature from the wrong private key (no token issued)"), async () => {
+test(localizedTitle("【兼容钱包消息签名鉴权 / DAPP】 验证拒绝来自错误私钥的签名（未颁发令牌）", "verify rejects a signature from the wrong private key (no token issued)"), async () => {
   skipIfNoService();
   const env = envFor('router');
   test.skip(!env['ROUTER_WALLET_PRIVATE_KEY'], 'ROUTER_WALLET_PRIVATE_KEY not configured');
@@ -88,7 +88,7 @@ test(localizedTitle("【钱包自定义 SIWE 鉴权 / DAPP】 验证拒绝来自
 });
 
 // RT-API-007 (P1)
-test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 挑战拒绝丢失/格式错误的地址", "challenge rejects missing / malformed address"), async () => {
+test(localizedTitle("【兼容钱包消息签名鉴权 / API】 挑战拒绝丢失/格式错误的地址", "challenge rejects missing / malformed address"), async () => {
   skipIfNoService();
   const ctx = await apiContext(baseURLFor('router')!);
   try {
@@ -112,7 +112,7 @@ test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 挑战拒绝丢失/
 // happens at verify), so this probe is side-effect free. If the deployment has
 // AutoRegisterEnabled=true the reject branch is unreachable and we skip with the
 // live-detected reason; otherwise we assert the controlled rejection.
-test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 当自动注册被禁用时，质询会拒绝未绑定的地址", "challenge rejects an unbound address when auto-register is disabled"), async () => {
+test(localizedTitle("【兼容钱包消息签名鉴权 / API】 当自动注册被禁用时，质询会拒绝未绑定的地址", "challenge rejects an unbound address when auto-register is disabled"), async () => {
   skipIfNoService();
   const restrictedURL = process.env.ROUTER_RESTRICTED_BASE_URL;
   const ctx = await apiContext(restrictedURL || baseURLFor('router')!);
@@ -138,7 +138,7 @@ test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 当自动注册被�
 });
 
 // RT-API-010 (P1)
-test(localizedTitle("【钱包自定义 SIWE 鉴权 / DAPP】 验证拒绝缺少签名的请求", "verify rejects a request missing the signature"), async () => {
+test(localizedTitle("【兼容钱包消息签名鉴权 / DAPP】 验证拒绝缺少签名的请求", "verify rejects a request missing the signature"), async () => {
   skipIfNoService();
   const env = envFor('router');
   test.skip(!env['ROUTER_WALLET_PRIVATE_KEY'], 'ROUTER_WALLET_PRIVATE_KEY not configured');
@@ -168,7 +168,7 @@ test(localizedTitle("【钱包自定义 SIWE 鉴权 / DAPP】 验证拒绝缺少
 // the doc's "code=3" — there is no top-level code; the failure is pinned via
 // message "token 无效或已过期"). Verified live against
 // `internal/admin/controller/auth/*` refreshToken handler.
-test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 RT-API-013 refreshToken 换发新 token 且拒绝非法 token", "refreshToken exchanges a valid token and rejects an invalid one (RT-API-013)"), async () => {
+test(localizedTitle("【兼容钱包消息签名鉴权 / API】 RT-API-013 refreshToken 换发新 token 且拒绝非法 token", "refreshToken exchanges a valid token and rejects an invalid one (RT-API-013)"), async () => {
   skipIfNoService();
   skipIfNoKey();
   const baseURL = baseURLFor('router')!;
@@ -212,7 +212,7 @@ test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 RT-API-013 refreshT
 // EIP-55 checksum, and normalized (NormalizeWalletAddress), so an all-uppercase
 // (non-checksum) address completes the whole challenge → sign → verify flow and
 // the issued account's wallet_address comes back canonicalised to lowercase.
-test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 EIP-55：地址上的登录名不区分大小写（非 ）（RT-API-014）", "login is case-insensitive on the address (non-EIP-55) (RT-API-014)"), async () => {
+test(localizedTitle("【兼容钱包消息签名鉴权 / API】 EIP-55：地址上的登录名不区分大小写（非 ）（RT-API-014）", "login is case-insensitive on the address (non-EIP-55) (RT-API-014)"), async () => {
   skipIfNoService();
   skipIfNoKey();
   const baseURL = baseURLFor('router')!;
@@ -262,7 +262,7 @@ test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 EIP-55：地址上�
 // calls all returned 200 → the limiter is a no-op here. The limit is per-IP,
 // so this test uses a fresh TEST-NET address through X-Forwarded-For. That keeps
 // a real limiter assertion from blocking later tests that use the runner's IP.
-test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 RT-API-015 auth 端点受 CriticalRateLimit 限流", "auth endpoints are protected by CriticalRateLimit (RT-API-015)"), async () => {
+test(localizedTitle("【兼容钱包消息签名鉴权 / API】 RT-API-015 auth 端点受 CriticalRateLimit 限流", "auth endpoints are protected by CriticalRateLimit (RT-API-015)"), async () => {
   skipIfNoService();
   const baseURL = baseURLFor('router')!;
   const testIp = `198.51.100.${1 + (randomBytes(1).readUInt8(0) % 254)}`;
@@ -294,7 +294,7 @@ test.describe(localizedTitle("【鉴权与权限边界】nonce 生命周期（�
   test.describe.configure({ mode: 'serial' });
 
   // RT-API-011 (P1) — a second challenge overwrites the first address nonce.
-  test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 RT-API-011 同地址重复 challenge 使旧 nonce 失效(覆盖语义)", "a later challenge overwrites the previous nonce (RT-API-011)"), async () => {
+  test(localizedTitle("【兼容钱包消息签名鉴权 / API】 RT-API-011 同地址重复 challenge 使旧 nonce 失效(覆盖语义)", "a later challenge overwrites the previous nonce (RT-API-011)"), async () => {
     skipIfNoService();
     const env = envFor('router');
     test.skip(!env['ROUTER_WALLET_PRIVATE_KEY'], 'ROUTER_WALLET_PRIVATE_KEY not configured');
@@ -323,7 +323,7 @@ test.describe(localizedTitle("【鉴权与权限边界】nonce 生命周期（�
   });
 
   // RT-API-012 (P1) — a nonce is single-use; replay after a successful verify fails.
-  test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 RT-API-012 verify 使用已过期/已消费 nonce 报错", "a consumed nonce cannot be replayed (RT-API-012)"), async () => {
+  test(localizedTitle("【兼容钱包消息签名鉴权 / API】 RT-API-012 verify 使用已过期/已消费 nonce 报错", "a consumed nonce cannot be replayed (RT-API-012)"), async () => {
     skipIfNoService();
     const env = envFor('router');
     test.skip(!env['ROUTER_WALLET_PRIVATE_KEY'], 'ROUTER_WALLET_PRIVATE_KEY not configured');

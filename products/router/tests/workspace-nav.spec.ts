@@ -2,7 +2,7 @@
  * router — authenticated workspace navigation & read surfaces
  * (RT-UI-011 / 012 / 015 / 019 / 020).
  *
- * All seed a real SIWE wallet session via `seedWalletSession`. The UI language
+ * All seed a wallet message-signature API session via `seedWalletSession`. The UI language
  * follows the browser locale (en-US in headless Chromium → English labels; the
  * zh fallback is also accepted), so text assertions match either language.
  *

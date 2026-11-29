@@ -245,7 +245,7 @@ test.describe(localizedTitle("【钱包身份登录(真实 Node + Mailpit)】Rou
       // off; this deployment ships it ON (RT-API-067 proves auto-register works),
       // so a fresh identity logs straight in. When that happens we cannot exercise
       // the rejection and downgrade to a skip rather than faking a green — exactly
-      // as auth-negative does for the SIWE auto-register probe.
+      // as auth-negative does for the wallet message-signature auto-register probe.
       const login = await routerVerifyIdentityLogin(ctx.context.request, routerBase, {
         sessionId: session.sessionId,
         address: identity.address,

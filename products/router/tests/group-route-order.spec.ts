@@ -352,6 +352,14 @@ function deleteTokenGroupOrder(tokenID: string): void {
   );
 }
 
+function readTokenGroupRouteOrder(tokenID: string): string[] {
+  expect(tokenID).toMatch(/^[a-zA-Z0-9-]+$/);
+  const result = executeDisposableDatabaseStatement(
+    `SELECT group_id FROM api_token_group_routes WHERE token_id = '${tokenID}' ORDER BY order_index`,
+  );
+  return result.split(/\r?\n/).map((groupID) => groupID.trim()).filter(Boolean);
+}
+
 function parseStreamPayload(raw: string): RelayOutcome['payload'] & {
   choices?: Array<{ delta?: { content?: string } }>;
 } {
@@ -1168,6 +1176,135 @@ function normalizedURL(value: string): string {
 
 test(
   localizedTitle(
+    '【分组顺序 / API】 GR-E2E-014 创建 Token 后持久化并读取分组顺序',
+    'GR-E2E-014: Token group order persists and can be read back',
+  ),
+  async () => {
+    const env = envFor('router');
+    test.setTimeout(120_000);
+    test.skip(
+      env.ROUTER_GROUP_ROUTE_E2E_ENABLED !== 'true',
+      'Enable the disposable Router group-route E2E fixture',
+    );
+    const local = activeTestEnv === 'local';
+    if (local)
+      expect(env.ROUTER_GROUP_ROUTE_E2E_DB_NAME).toMatch(/^tester_router_e2e_[a-f0-9]{8}$/);
+    else expect(activeTestEnv).toBe('test');
+
+    const baseURL = baseURLFor('router');
+    const allowedURL = env.ROUTER_GROUP_ROUTE_E2E_ALLOWED_ROUTER_URL ?? '';
+    expect(baseURL).toBeTruthy();
+    expect(allowedURL).not.toBe('');
+    expect(normalizedURL(baseURL!)).toBe(normalizedURL(allowedURL));
+    expect(['127.0.0.1', 'localhost', '::1']).toContain(new URL(baseURL!).hostname);
+
+    const userPrivateKey = local
+      ? Wallet.createRandom().privateKey
+      : (env.ROUTER_GROUP_ROUTE_E2E_USER_PRIVATE_KEY ?? '');
+    const adminPrivateKey =
+      (local ? env.ROUTER_ADMIN_PRIVATE_KEY : env.ROUTER_GROUP_ROUTE_E2E_ADMIN_PRIVATE_KEY) ?? '';
+    const logicalModel = env.ROUTER_GROUP_ROUTE_E2E_MODEL ?? (local ? 'group-router-fixture' : '');
+    const upstreamModel =
+      env.ROUTER_GROUP_ROUTE_E2E_UPSTREAM_MODEL_B ?? (local ? 'group-b-primary' : '');
+    const stubPort = Number(env.ROUTER_GROUP_ROUTE_E2E_STUB_PORT?.trim() || '39091');
+    expect(userPrivateKey).not.toBe('');
+    expect(adminPrivateKey).not.toBe('');
+    expect(logicalModel).not.toBe('');
+    expect(upstreamModel).not.toBe('');
+    expect(env.ROUTER_GROUP_ROUTE_E2E_DATABASE_DISPOSABLE).toBe('true');
+    expect(Number.isInteger(stubPort) && stubPort > 0 && stubPort < 65536).toBe(true);
+
+    const stub = await startUpstreamStub({
+      port: stubPort,
+      actionsByModel: {
+        [upstreamModel]: [{ kind: 'success', marker: 'persisted-order-fixture' }],
+      },
+    });
+    let ctx: Awaited<ReturnType<typeof apiContext>> | undefined;
+    let admin: Awaited<ReturnType<typeof createAdminContext>> | undefined;
+    let userID = '';
+    let adminUserID = '';
+    let tokenID = '';
+    const fixtures: TestGroupFixture[] = [];
+
+    try {
+      const user = await loginWithWallet(baseURL!, userPrivateKey);
+      const adminIdentity = await loginWithWallet(baseURL!, adminPrivateKey);
+      expect(user.userId).not.toBe(adminIdentity.userId);
+      userID = user.userId.trim();
+      adminUserID = adminIdentity.userId.trim();
+      ctx = await apiContext(baseURL!, { Authorization: `Bearer ${user.token}` });
+      admin = await createAdminContext(baseURL!, adminPrivateKey);
+
+      const beforeFixture = (await (await ctx.get(AVAILABLE_MODELS)).json()) as AvailableModels;
+      expect(beforeFixture.success, beforeFixture.message).toBe(true);
+      expect(beforeFixture.sources ?? []).toEqual([]);
+
+      const availableGroup = await createTestGroup(
+        admin,
+        [userID, adminUserID],
+        `http://127.0.0.1:${stubPort}`,
+        'order-available',
+        logicalModel,
+        [{ name: 'primary', upstreamModel, priority: 100 }],
+      );
+      const emptyGroup = await createTestGroup(
+        admin,
+        [userID, adminUserID],
+        `http://127.0.0.1:${stubPort}`,
+        'order-empty',
+        logicalModel,
+        [],
+      );
+      fixtures.push(availableGroup, emptyGroup);
+
+      const available = (await (await ctx.get(AVAILABLE_MODELS)).json()) as AvailableModels;
+      expect(available.success, available.message).toBe(true);
+      expect(available.data).toContain(logicalModel);
+      const entitledGroupIDs = [
+        ...new Set(
+          (available.sources ?? [])
+            .map((source) => String(source.group_id ?? '').trim())
+            .filter(Boolean),
+        ),
+      ];
+      expect(entitledGroupIDs).toContain(availableGroup.groupID);
+      expect(entitledGroupIDs).toContain(emptyGroup.groupID);
+      const order = [
+        emptyGroup.groupID,
+        availableGroup.groupID,
+        ...entitledGroupIDs.filter(
+          (groupID) => groupID !== emptyGroup.groupID && groupID !== availableGroup.groupID,
+        ),
+      ];
+
+      const createdToken = await createTokenWithGroupOrder(
+        ctx,
+        order,
+        logicalModel,
+        { tokenName: `e2e-group-order-${Date.now()}` },
+      );
+      tokenID = createdToken.id;
+      expect(readTokenGroupRouteOrder(tokenID)).toEqual(order);
+    } finally {
+      try {
+        if (ctx && tokenID) await ctx.delete(`${USER_TOKEN}/${tokenID}/`).catch(() => {});
+        if (admin && userID && adminUserID && fixtures.length > 0) {
+          await removeTestGroups(admin, fixtures, [userID, adminUserID]);
+        }
+      } finally {
+        if (ctx) await ctx.dispose();
+        if (admin) await admin.dispose();
+        await new Promise<void>((resolve, reject) => {
+          stub.server.close((error) => (error ? reject(error) : resolve()));
+        });
+      }
+    }
+  },
+);
+
+test(
+  localizedTitle(
     '【分组路由 / E2E】 Token 顺序选择首个可用组并跳过无候选组',
     'group routing follows token order and skips groups without candidates',
   ),
@@ -1199,7 +1336,7 @@ test(
     const logicalModel = env.ROUTER_GROUP_ROUTE_E2E_MODEL ?? (local ? 'group-router-fixture' : '');
     const upstreamModel =
       env.ROUTER_GROUP_ROUTE_E2E_UPSTREAM_MODEL_B ?? (local ? 'group-b-primary' : '');
-    const stubPort = Number(env['ROUTER_GROUP_ROUTE_E2E_STUB_PORT'] ?? '39091');
+    const stubPort = Number(env['ROUTER_GROUP_ROUTE_E2E_STUB_PORT']?.trim() || '39091');
     expect(adminPrivateKey).not.toBe('');
     expect(userPrivateKey).not.toBe('');
     expect(logicalModel).not.toBe('');

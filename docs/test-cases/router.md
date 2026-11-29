@@ -2,15 +2,15 @@
 
 > 测试人员视角整理的**应有** E2E 用例清单,作为实现依据。
 > 状态说明:✅ 已实现(链接到 spec) / ⬜ 待实现。文末“待评审”方案不计入下方覆盖数量，评审通过后再纳入正式用例与进度统计。
-> 端点:管理 UI 5181(Vite/static artifact) + API 3011(Go)· 自定义 SIWE
-> 最后更新:2026-11-18
+> 端点:管理 UI 5181(Vite/static artifact) + API 3011(Go)· 默认钱包入口使用钱包身份登录
+> 最后更新:2026-11-29
 
 ## 覆盖总览
 
 | 模块                                    | 用例数  | 已实现  | 待实现 |
 | --------------------------------------- | ------- | ------- | ------ |
 | 一、服务健康与公共信息                  | 7       | 7       | 0      |
-| 二、钱包自定义 SIWE 鉴权                | 11      | 9       | 2      |
+| 二、兼容钱包消息签名鉴权 API             | 11      | 10      | 1      |
 | 三、鉴权与权限边界(混合信封)            | 8       | 8       | 0      |
 | 四、管理后台 UI 与登录导航              | 14      | 14      | 0      |
 | 五、工作台只读页面                      | 7       | 7       | 0      |
@@ -21,18 +21,20 @@
 | 十、OpenAI 兼容模型与中继               | 6       | 5       | 1      |
 | 十一、个人供应商路由(BYOK)              | 10      | 9       | 1      |
 | 十二、渠道与供应商管理(管理员)          | 8       | 7       | 1      |
-| 十三、钱包身份登录(真实 Node + Mailpit) | 2       | 1       | 1      |
+| 十三、钱包身份登录(真实 Node + Mailpit) | 2       | 2       | 0      |
 | 十四、管理员站点级令牌管理              | 5       | 5       | 0      |
 | 十五、渠道账务采购快照(管理员)          | 2       | 2       | 0      |
 | 十六、渠道告警中心(管理员)              | 3       | 2       | 1      |
 | 十七、模型中心状态与排行                | 5       | 5       | 0      |
-| **合计**                                | **116** | **102** | **14** |
+| **合计**                                | **116** | **104** | **12** |
+
+表中 116 项是各功能模块的用例目录项。分组路由另有 14 个业务场景（GR-E2E-001 至 014），其中 001 至 013 合并在一个串行 Playwright 测试里，014 单独验证持久化。当前 Router 项目共列出 118 个 Playwright 测试。
 
 > 说明:Router API 由 Go 服务监听 `:3011`;React 管理后台是独立 Web 制品,本地开发默认监听 `:5181`,并将 `/api` 代理至 Go 服务。
-> 钱包是唯一登录方式(`password_login_enabled=false`、`password_register_enabled=false`)。
-> 自定义 SIWE 挑战格式(非 EIP-4361):
+> 登录页默认展示钱包入口，该入口通过夜莺钱包身份 VP 完成身份验证。登录页另有身份二维码模式。传统钱包消息签名 API 仍由 Router 提供并由本测试集验证。密码登录和注册是否开启由运行配置决定。
+> 兼容钱包签名 API 使用自定义挑战格式，采用 `personal_sign`，不符合 EIP-4361:
 > `Login to <SystemName>\nNonce: <hex>\nAddress: 0x...\nIssued At: <RFC3339>`。
-> **混合信封**是本产品的核心测试点:`/auth/verify` 用 `{success, data, message}`,
+> 该签名流程是独立 API 契约，不是登录页默认的钱包身份登录流程。**混合信封**是本产品的核心测试点:`/auth/verify` 用 `{success, data, message}`,
 > `/profile`、`/user/*` 用 SDK 信封 `{code, data, message, timestamp}`。
 > 环境变量:`ROUTER_BASE_URL`(API,默认 `http://localhost:3011`)、`ROUTER_WEB_URL`(UI,默认 `http://localhost:5181`)、`ROUTER_WALLET_PRIVATE_KEY`、`ROUTER_EXPECTED_ADDRESS`。
 > 模块十一/十二新增:`ROUTER_ADMIN_PRIVATE_KEY`(地址须在部署的 `bootstrap.root_wallet_address`,用于管理员/渠道用例)、
@@ -115,7 +117,9 @@
 
 ---
 
-## 二、钱包自定义 SIWE 鉴权
+## 二、兼容钱包消息签名鉴权 API
+
+本节验证 Router 仍提供的旧式地址挑战与 `personal_sign` 验签接口。它不符合 EIP-4361 消息格式，也不是登录页默认的钱包身份登录。默认钱包入口使用夜莺钱包身份会话和 VP，见本文件“十三、钱包身份登录”。
 
 ### RT-API-005 challenge 返回自定义格式消息并绑定钱包地址
 
@@ -1134,12 +1138,12 @@
 
 - 优先级:P0
 - 类型:API + 扩展
-- 实现见 `products/router/tests/identity-login.spec.ts`。本地源码批次额外启动一个关闭钱包自动注册和 OpenAI 兼容路由的 Router 实例，使用独立的 PostgreSQL 库。
+- 状态:✅ 已实现 — `products/router/tests/identity-login.spec.ts`。本地源码批次额外启动一个关闭钱包自动注册和 OpenAI 兼容路由的 Router 实例，使用独立的 PostgreSQL 库。
 - 前置条件:同 RT-067;另需部署 `AutoRegisterEnabled=false` 才能真正命中拒绝分支。
 - 步骤:
   1. 同 RT-067 入网并对 Router 会话产出全新身份的 VP。
   2. `POST /auth/identity/login/verify` 提交。
-- 预期结果:自动注册关闭时,`findOrCreateWalletIdentityUser` 前两级(按 DID、按地址)均 miss → 返回受控报文「未找到钱包身份关联的账户,请先绑定或由管理员开启自动注册」且不签发 token;自动注册开启时该分支不可达,据实降级跳过。
+- 预期结果:自动注册关闭时,`findOrCreateWalletIdentityUser` 前两级(按 DID、按地址)均 miss → 返回受控报文「未找到钱包身份关联的账户,请先绑定或由管理员开启自动注册」且不签发 token。此场景由本地源码批次中的独立 Router 配置执行。
 
 ---
 
@@ -1358,10 +1362,9 @@
 
 ---
 
-## 已评审：Token 分组顺序与组间路由 E2E
+## 已实现：Token 分组顺序与组间路由 E2E
 
-> GR-E2E-001 至 013 组成一个 Playwright 验收用例。2026-11-28 的 GPU 隔离批次已执行该用例，留下了分组顺序未作用于中继和 Token 开关缺失的失败记录。详见[项目基线](../e2e-baseline.md#router)。
-> Router 当前只保存和读取 Token 的 `group_route_order`，实际 relay 还没有按该顺序遍历权益分组；选路类用例定义未来 Router 能力的验收标准。
+> 当前 Router 已按 Token 的 `group_route_order` 对无状态平台权益分组执行首次选路和故障转移，并支持 Token 级 `auto_failover`。GR-E2E-001 至 013 验收分组路由行为，GR-E2E-014 验收顺序持久化。2026-11-28 GPU 隔离回归的 117 项（包含 GR-E2E-001 至 013）全部通过。该批次早于 GR-E2E-014 加入，当前 118 项尚未在 GPU 上重跑，历史报告见[验收基线](../e2e-baseline.md#router)。
 
 ### 测试拓扑
 
@@ -1375,12 +1378,12 @@ node "隔离测试机" {
   database "一次性测试数据库" as DB
 }
 
-Tester -> Router: 管理 API 创建夹具
-Tester -> Router: 使用测试 Token 发起请求
-Router -> DB: 读取分组、权益、Token 顺序
-Router -> Stub: 转发模型请求
-Stub --> Router: 可控状态码和响应标记
-Router --> Tester: 响应、路由和结算结果
+Tester -> Router: 管理 API 创建夹具和 Token
+Router -> DB: 读取权益、分组顺序与计费状态
+Router -> Stub: 转发测试模型请求
+Stub --> Router: 可控故障与响应标记
+Router --> Tester: 响应、路由记录与结算结果
+Tester -> DB: 核验顺序持久化和最终计费组
 Tester -> DB: 销毁一次性测试数据库
 note bottom of Tester
   本地源码运行器或显式配置的隔离测试环境
@@ -1416,6 +1419,7 @@ end note
 | GR-E2E-011 | 当前有效权益组内都没有合适候选                                         | 返回受控错误，没有上游请求，不产生成功扣费                               | 断言无上游调用和无成功结算                 |
 | GR-E2E-012 | 非流式和流式请求分别由后序分组成功处理                                 | 正确透传响应，取消后停止额外调用，计费只结算一次                         | 流式已开始输出后不再切换                   |
 | GR-E2E-013 | Token 自动切换使用默认值、开启和关闭三种情况                           | 默认开启和显式开启时允许可切换 HTTP 故障转移，关闭时不调用后续候选       | 明确网络传输错误仍独立受 `RetryTimes` 控制 |
+| GR-E2E-014 | 创建 Token 时指定多个有效权益组的顺序                                 | 数据库中的 `group_route_order` 按相同顺序读取                           | 验证 API 与数据库的一致性                  |
 
 ### 已确认的产品边界
 
@@ -1427,7 +1431,7 @@ end note
 
 ### 自动化实现和执行条件
 
-`products/router/tests/group-route-order.spec.ts` 将 13 个验收场景放在一个串行隔离运行中，并包含空 `group_route_order` 的兼容回归检查。它会启动可按渠道返回 HTTP 故障、传输断开、SSE 响应和客户端断连的 stub，通过管理 API 建立夹具、分配套餐权益，逐个创建 Token 并执行真实中继请求。每个场景的期望值用 soft assertion 汇总，避免首个产品缺陷使后续场景没有运行。运行失败仍会清理 Token、套餐、分组和渠道。
+`products/router/tests/group-route-order.spec.ts` 包含一个持久化验收和一个串行分组中继验收。GR-E2E-014 通过管理 API 建立一次性分组和套餐权益，创建 Token 后直接读取数据库，确认 `order_index` 与指定顺序一致。GR-E2E-001 至 013 使用受控 stub 验证顺序选组、同组/跨组故障转移、传输错误边界、账务归属、显式渠道、流式取消和 Token 自动切换设置。失败场景使用 soft assertion 汇总；测试失败时仍清理 Token、套餐、分组、渠道和 stub。
 
 运行前，测试用户和管理员账号需使用独立测试身份。普通测试用户应没有已有权益和个人渠道。测试 Router 必须连接专用的一次性数据库，并且 Tester 配置的数据库引擎、主机、端口、库名和凭据必须指向同一实例。GR-E2E-003 需要数据库客户端执行精确的订阅状态更新，因为 Router 没有单条套餐分配撤销 API。用例执行完成后会通过 Router API 删除订阅关联的套餐、分组和渠道。
 
@@ -1436,6 +1440,13 @@ A、B 组通过管理 API 把上游目录中的 `gpt-5.4` 发布为同一逻辑�
 该用例需要 Tester 与 Router 共享测试机的 loopback 网络空间。stub 只绑定 `127.0.0.1`，不对外监听。若 Router 在隔离容器内运行，应通过受控的 loopback/host 网络配置让 Router 能访问该地址。
 
 套餐分配没有单独的撤销 API。用例执行后会删除 Token 并关闭 stub，分组、渠道、套餐和订阅数据由一次性数据库销毁清理，不能在共享数据库中运行。
+
+### 一致性核对中发现的覆盖空缺
+
+- 登录页默认的钱包按钮调用钱包身份登录 SDK。现有 RT-UI-008 验证按钮和默认模式渲染，RT-API-067 验证真实钱包扩展、Node 签发凭证和 Router 身份登录 API；两者尚未通过浏览器从该按钮串联成一个完整 UI 登录用例。
+- RT-API-015 有限速探测代码，但在限流配置关闭或调试模式下无法验证 429 分支，因此不计为完成。
+- RT-API-058 的预期是个人渠道中继成功，当前 Router 对合成个人渠道返回 `unsupported_channel_endpoint`。该场景应在个人渠道中继能力可用后验收。
+- RT-API-061 尚未验证启用渠道和停用渠道在隔离环境中的实际候选资格变化。GR 场景验证了启用渠道路由，但没有覆盖中继期间停用渠道并确认其不再入选。
 
 独立运行时可在 `.env.test` 中配置这些值。GPU 本地源码批次由运行器生成对应的私有配置。
 
@@ -1458,15 +1469,15 @@ ROUTER_GROUP_ROUTE_E2E_DB_PASSWORD=<disposable-router-test-database-password>
 ROUTER_BASE_URL=http://127.0.0.1:3011
 ```
 
-未设置 `ROUTER_GROUP_ROUTE_E2E_ENABLED=true` 时该用例会跳过。显式开启后，`TEST_ENV`、loopback Router URL、一次性数据库标记和全部夹具配置必须匹配，否则用例失败。数据库引擎仅支持 `postgres` 或 `mysql`，并需分别安装 `psql` 或 `mysql` 客户端。Router 阶段三选路和 Token 自动切换字段尚未实现，相关断言会在 Router 开发完成后通过运行验证。
+未设置 `ROUTER_GROUP_ROUTE_E2E_ENABLED=true` 时 GR-E2E-014 和 GR-E2E-001 至 013 都会跳过。显式开启后，`TEST_ENV`、loopback Router URL、一次性数据库标记和全部夹具配置必须匹配，否则用例失败。数据库引擎仅支持 `postgres` 或 `mysql`，并需分别安装 `psql` 或 `mysql` 客户端。
 
 ### 隔离执行步骤
 
 1. 在专用测试机创建一次性 Router 数据库，启动 Router，并确认监听地址、管理钱包、普通测试钱包和 stub loopback 网络一致。
 2. 将对应数据库客户端、专用 Router URL、一次性数据库标记和测试钱包私钥写入权限受控的 `.env.test`。
 3. 运行 `npx playwright test products/router/tests/group-route-order.spec.ts --project=router`。
-4. 查看 13 个场景和空顺序兼容检查的 soft assertion 汇总、stub 的上游模型调用序列、成功/失败结算日志，以及夹具 API 清理结果。
-5. 确认 Router 与 Tester 都停止后销毁一次性测试数据库。目标 Router 尚未实现的契约断言会报告失败，修复路由后重新运行同一套用例。
+4. 确认 GR-E2E-014 从数据库读回的顺序与 Token 创建请求一致。
+5. 查看 GR-E2E-001 至 013 的 stub 调用序列、路由记录、最终结算组和夹具清理结果。
 
 ## Codex Responses 传输与渠道切换
 

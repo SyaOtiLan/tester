@@ -128,6 +128,19 @@ def router_fixture_env(config: Path, database: str, url: str) -> dict[str, str]:
             for key, value in fixture.items()}
 
 
+def local_router_identity_callback_url(router_url: str) -> str:
+    parsed = urlparse(router_url)
+    if parsed.scheme != "http" or parsed.hostname not in LOOPBACK_HOSTS or not parsed.port:
+        raise RuntimeError("Router identity callback requires a loopback Router URL")
+    return router_url.rstrip("/") + "/api/v1/public/oauth/identity/callback"
+
+
+def configure_router_identity_callback(config: Path, router_url: str) -> str:
+    callback_url = local_router_identity_callback_url(router_url)
+    private_yaml_copy(config, config, {"identity": {"callback_url": callback_url}})
+    return callback_url
+
+
 def create_router_test_database(source_config: Path, database: str) -> None:
     dsn = yaml_scalar(source_config, "database", "sql_dsn")
     owner = urlparse(dsn).username
@@ -685,6 +698,10 @@ def start(args: argparse.Namespace) -> int:
     node_test_env = {}
     router_test_env = {}
     try:
+        if "node-api" in services and "router" in sources:
+            router_config = sources["router"] / "config.yaml"
+            configure_router_identity_callback(router_config, overrides["ROUTER_BASE_URL"])
+
         if projects == ["node"]:
             database = f"tester_node_e2e_{secrets.token_hex(8)}"
             node_config, admin_key = start_node_fixture(sources["node"], source_root / "node", args.runtime, database)

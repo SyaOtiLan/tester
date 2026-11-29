@@ -94,7 +94,15 @@ def select_projects(config: dict, requested: str) -> list[str]:
     return [requested]
 
 
-def plan(config: dict, source_root: Path, projects: list[str], env: dict[str, str], require_services: bool, local_offset: int) -> dict:
+def plan(
+    config: dict,
+    source_root: Path,
+    projects: list[str],
+    env: dict[str, str],
+    require_services: bool,
+    local_offset: int,
+    local_source: bool = False,
+) -> dict:
     repository_names = sorted({
         repo
         for project in projects
@@ -129,6 +137,14 @@ def plan(config: dict, source_root: Path, projects: list[str], env: dict[str, st
             services.append({"name": name, "status": "blocked", "detail": "no local port configured"})
             continue
         listener_ready = tcp_ready(host, int(port))
+        is_middleware = definition.get("kind") == "middleware"
+        if local_source and not is_middleware:
+            services.append({
+                "name": name,
+                "status": "blocked" if listener_ready else "ready",
+                "detail": "local source port is already in use" if listener_ready else "isolated local port is available",
+            })
+            continue
         services.append({
             "name": name,
             "status": "ready" if listener_ready else "down",
@@ -165,7 +181,15 @@ def main() -> int:
             candidate = ROOT / ".env.local"
             env_file = candidate if candidate.exists() else None
         offset = int(os.environ.get("TESTER_LOCAL_PORT_OFFSET", "10000")) if args.local_source else 0
-        result = plan(config, args.source_root, projects, read_env(env_file), args.require_services, offset)
+        result = plan(
+            config,
+            args.source_root,
+            projects,
+            read_env(env_file),
+            args.require_services,
+            offset,
+            args.local_source,
+        )
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"Local-source preflight failed: {error}", file=sys.stderr)
         return 2

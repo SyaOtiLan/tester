@@ -23,6 +23,52 @@ def load_manager():
 
 
 class LocalSourceModeTests(unittest.TestCase):
+    def test_local_source_readiness_requires_middleware_and_free_product_ports(self):
+        path = ROOT / "scripts/local_test_readiness.py"
+        spec = importlib.util.spec_from_file_location("tester_local_test_readiness", path)
+        readiness = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(readiness)
+        config = {
+            "projects": {"node": {"repositories": ["node"], "services": ["postgresql", "node-api"]}},
+            "services": {
+                "postgresql": {"port": 5432, "kind": "middleware"},
+                "node-api": {"url_key": "NODE_API_URL", "default_port": 8100},
+            },
+        }
+        source_root = Path("/source")
+        env = {"NODE_API_URL": "http://localhost:8100"}
+        with mock.patch.object(readiness, "repository_status", return_value={"name": "node", "status": "ready"}), \
+             mock.patch.object(readiness, "tcp_ready", side_effect=lambda host, port: port == 5432):
+            result = readiness.plan(config, source_root, ["node"], env, True, 10000, True)
+
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(
+            {service["name"]: service["status"] for service in result["services"]},
+            {"postgresql": "ready", "node-api": "ready"},
+        )
+
+    def test_local_source_readiness_blocks_busy_isolated_product_port(self):
+        path = ROOT / "scripts/local_test_readiness.py"
+        spec = importlib.util.spec_from_file_location("tester_local_test_readiness", path)
+        readiness = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(readiness)
+        config = {
+            "projects": {"node": {"repositories": ["node"], "services": ["postgresql", "node-api"]}},
+            "services": {
+                "postgresql": {"port": 5432, "kind": "middleware"},
+                "node-api": {"url_key": "NODE_API_URL", "default_port": 8100},
+            },
+        }
+        source_root = Path("/source")
+        env = {"NODE_API_URL": "http://localhost:8100"}
+        with mock.patch.object(readiness, "repository_status", return_value={"name": "node", "status": "ready"}), \
+             mock.patch.object(readiness, "tcp_ready", return_value=True):
+            result = readiness.plan(config, source_root, ["node"], env, True, 10000, True)
+
+        self.assertEqual(result["status"], "blocked")
+        node_api = next(service for service in result["services"] if service["name"] == "node-api")
+        self.assertIn("already in use", node_api["detail"])
+
     def test_dependency_manifest_covers_safe_full_projects(self):
         manifest = json.loads((ROOT / "local-test-dependencies.json").read_text())
         self.assertEqual(len(manifest["full_run_projects"]), 11)
@@ -41,7 +87,7 @@ class LocalSourceModeTests(unittest.TestCase):
 
     def test_local_manager_and_readiness_have_help(self):
         for script in ("scripts/local-source-services.py", "scripts/local_test_readiness.py"):
-            result = subprocess.run(["python3", str(ROOT / script), "--help"], capture_output=True, text=True)
+            result = subprocess.run([sys.executable, str(ROOT / script), "--help"], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
         result = subprocess.run(["bash", "-n", str(ROOT / "scripts/run-full-on-test-machine.sh")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -188,6 +234,20 @@ class LocalSourceModeTests(unittest.TestCase):
         self.assertNotIn("keep-secret", manager.dsn_with_database(source, "tester_router_e2e_a1b2c3d4").split("@")[-1])
         with self.assertRaisesRegex(RuntimeError, "invalid isolated"):
             manager.dsn_with_database(source, "router")
+
+    def test_router_identity_callback_uses_local_router_api(self):
+        manager = load_manager()
+        router_url = "http://127.0.0.1:13011/"
+        callback = manager.local_router_identity_callback_url(router_url)
+        self.assertEqual(callback, "http://127.0.0.1:13011/api/v1/public/oauth/identity/callback")
+        with self.assertRaisesRegex(RuntimeError, "loopback Router URL"):
+            manager.local_router_identity_callback_url("https://router.example.invalid")
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "router.yaml"
+            config.write_text("identity:\n  callback_url: \"\"\n")
+            configured = manager.configure_router_identity_callback(config, router_url)
+            self.assertEqual(configured, callback)
+            self.assertEqual(manager.yaml_scalar(config, "identity", "callback_url"), callback)
 
     def test_router_private_config_points_to_the_ephemeral_database(self):
         manager = load_manager()
