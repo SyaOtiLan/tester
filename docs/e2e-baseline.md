@@ -6,6 +6,8 @@
 
 首次通过 `yeying-tester overview` 采集的最近全量批次为 `2026-11-25_22-40-12+0800`。报告汇总 796 项，197 通过、413 失败、186 跳过。项目计数来自可归属的历史 JUnit 结果。该批次的运行模式、被测版本和重试细节没有保存。 [全量报告](https://tester.tidukongjian.com/report/runs/2026-11-25_22-40-12+0800/index.html)
 
+2026-11-29 03:00 的新全量批次共 797 项，201 通过、415 失败、181 跳过。Node 与 Router 在该批次使用制品模式，产品服务没有运行，因此它们的失败计数不能当作产品缺陷。Node 同日上午的源码模式单项目批次为 61/61 通过。Router 源码模式批次有 116 项通过，唯一失败属于尚未交付的分组中继行为。当前 Router 社区 main 的源码回归已执行分组中继和分组顺序持久化断言。
+
 | 产品         | 通过 | 失败 | 跳过 | 备注                         |
 | ------------ | ---: | ---: | ---: | ---------------------------- |
 | Book         |   28 |    2 |    5 | 该批次仍使用历史标识 `books` |
@@ -35,6 +37,7 @@
 | [2026-11-27 09:32](https://tester.tidukongjian.com/report/projects/node/runs/2026-11-27_09-32-25+0800/index.html) | 本地源码、隔离数据库，重复批次               | `7f653d7` / `d7a20dc` |   59 |    0 |    2 |
 | [2026-11-28 10:52](https://tester.tidukongjian.com/report/projects/node/runs/2026-11-28_10-52-50+0800/index.html) | 本地源码、隔离数据库，启用真实机器人投递     | `18f3573` / `d7a20dc` |   59 |    2 |    0 |
 | [2026-11-28 11:02](https://tester.tidukongjian.com/report/projects/node/runs/2026-11-28_11-02-41+0800/index.html) | 本地源码、隔离数据库，使用 Node Web 构建产物 | `dbe1aa2` / `d7a20dc` |   61 |    0 |    0 |
+| [2026-11-29 08:28](https://tester.tidukongjian.com/report/projects/node/runs/2026-11-29_08-28-54+0800/index.html) | 本地源码、隔离数据库                         | `484b85b` / `d7a20dc` |   61 |    0 |    0 |
 
 GPU 上的 PostgreSQL、Redis 和 Mailpit 可访问，Node 测试由 Tester 临时拉起源码 API 和 Web。Node 单项目批次创建专用 PostgreSQL 数据库和每批一次性 vault、管理员钱包。服务运行自动迁移后执行用例，结束时清除数据库及临时凭证。数据库断连、审核批准、发布及下线用例均已实际执行。
 
@@ -46,6 +49,10 @@ WebAuthn 初始失败由 WebAuthn origin 与浏览器 origin 不匹配导致。�
 
 Node 用例文档包含 58 个唯一业务 ID，均已实现。Playwright 列出 61 个执行场景，其中 3 个冒烟检查没有单独的业务 ID，`ND-UI-002` 有两个执行场景，另有一个场景同时覆盖 `ND-UI-001` 和 `ND-UI-004`。真实机器人用例从 Tester 的 `.env.local` 读取 `NODE_DINGTALK_WEBHOOK_URL`、`NODE_DINGTALK_WEBHOOK_SECRET`、`NODE_FEISHU_WEBHOOK_URL` 和 `NODE_FEISHU_WEBHOOK_SECRET`。
 
+11 月 29 日全量批次中 Node 的 54 个失败来自制品模式连接未启动的 Node API 和 Web。批次记录的运行模式为 `deployed`，而 GPU `runtime.json` 未启用 `TESTER_LOCAL_SOURCE_MODE`。同日的 Node 源码模式测试重新启动当前 `main` 并通过全部 61 项，说明产品与用例仍然兼容。全量运行配置需要与 GPU 的服务启动策略保持一致，不能把连接拒绝解释为 Node 回归。
+
+11 月 30 日，本地源码复测社区 Node `d7a20dc`，56 通过、0 失败、5 跳过。本地缺少邮箱测试配置以及两种真实机器人通道，涉及 ND-API-038/039/040 和 ND-API-035/036。GPU 同项目已有 61/61 的发布记录。 [Node GPU 批次](https://tester.tidukongjian.com/report/projects/node/runs/2026-11-29_08-28-54+0800/index.html)
+
 ## Router
 
 | GPU 批次                                                                                                            | 检出版本                                      | 通过 | 失败 | 跳过 |
@@ -53,10 +60,38 @@ Node 用例文档包含 58 个唯一业务 ID，均已实现。Playwright 列出
 | [2026-11-28 12:23](https://tester.tidukongjian.com/report/projects/router/runs/2026-11-28_12-23-58+0800/index.html) | Tester `e044b06`，Router 社区 main `d3fe91c4` |  100 |    0 |   17 |
 | [2026-11-28 12:53](https://tester.tidukongjian.com/report/projects/router/runs/2026-11-28_12-53-44+0800/index.html) | Tester `8db437c`，Router PR #318 `abe41366`   |  115 |    2 |    0 |
 | [2026-11-28 13:02](https://tester.tidukongjian.com/report/projects/router/runs/2026-11-28_13-02-34+0800/index.html) | Tester `dcd7a22`，Router PR #318 `abe41366`   |  116 |    1 |    0 |
+| [2026-11-29 08:32](https://tester.tidukongjian.com/report/projects/router/runs/2026-11-29_08-32-24+0800/index.html) | 本地源码，Router `bb673865`                  |  116 |    1 |    0 |
+| [2026-11-29 09:45](https://tester.tidukongjian.com/report/projects/router/runs/2026-11-29_09-45-24+0800/index.html) | 制品模式                                      |   63 |   40 |   14 |
 
 各批次使用 Node `d7a20dc`。候选批次使用批次专用 PostgreSQL 数据库、一个 worker 和零重试。13:02 的测试代码与 Tester PR #50 中的 `b619a90` 文件树相同。Responses 的七个场景、个人渠道的九个场景、告警迁移、钱包登录、订单全流程均已执行。RT-API-037 从订单详情取得额度，验证支付回调首次履约、重复回调只入账一次、失败回调保持余额。
 
-唯一失败的执行项是分组路由。GR-E2E-001 至 013 共用一个 Playwright 用例。配置 B→A 后上游实际命中 A，且 Token API 未返回 `auto_failover`。Router 社区源码已实现分组顺序存取，设计文档将实际跨组中继列为阶段三。整组保留在全量报告中，候选基线仍未达到 117/117。
+11 月 29 日源码模式批次使用 Router `bb673865`，该提交尚未包含阶段三 PR #319。GR-E2E-001 至 013 的唯一失败因此反映的是该历史测试版本没有跨组中继实现，不能代表 PR #319 候选代码。后续在 GPU 隔离环境用阶段三候选代码复测时，117 项全部通过。Tester 随后补入 GR-E2E-014 持久化断言并移除 GR-E2E-001 至 013 的过期强制跳过。当前 Router 项目共有 118 项，新增的 GR-E2E-014 尚未纳入 GPU 批次。11 月 29 日制品模式批次的 40 个失败分散在登录、工作区、模型、充值和账户页面等 18 个 spec 中，符合 Router 服务没有运行时的连接失败特征，不能用于判定产品行为。
+
+11 月 28 日 13:02 批次的唯一失败项是分组路由。GR-E2E-001 至 013 共用一个 Playwright 用例。该版本配置 B→A 后上游实际命中 A，且 Token API 未返回 `auto_failover`。后续 Router 阶段三候选已实现这组行为，并在隔离回归中通过对应验收。
+
+11 月 30 日，Router 社区 `ba2ea123` 与 Node 社区 `d7a20dc` 在隔离源码模式下复测，118 通过、0 失败、0 跳过。GR-E2E-014 从 Token 读取 API 核对持久化值。RT-API-015 使用开启限流的独立 Router 进程验证请求达到阈值后返回 429。
+
+## Wallet
+
+| 批次                                                                                                              | 模式      | Tester / Wallet 提交 | 通过 | 失败 | 跳过 |
+| ----------------------------------------------------------------------------------------------------------------- | --------- | -------------------- | ---: | ---: | ---: |
+| [2026-11-29 09:04](https://tester.tidukongjian.com/report/projects/wallet/runs/2026-11-29_09-04-07+0800/index.html) | 本地源码  | `484b85b` / `ab92e23` |   55 |   38 |    1 |
+
+该 GPU 批次使用旧 Tester 源码，38 项失败集中在钱包界面选择器、旧中文文案、默认网络和 EVM `chainId` 假设。当前 Tester `main` 已修正账户切换入口、测试钱包默认切到 Ethereum、钱包浏览器语言和相应的界面断言。使用当前工作区的 Tester `aa7d7a2` 运行同一 Wallet checkout 时，84 项通过、0 项失败、10 项跳过。9 个跳过项依赖 Node、Router、Warehouse 的 Web 地址，各 3 项。剩余 1 项是 Sepolia 真实交易用例，测试账户余额为 100407 wei，低于 0.00003 ETH 的执行门槛。
+
+11 月 30 日，Wallet 社区 `ab92e235` 在本地源码模式复测，93 通过、0 失败、1 跳过。Node `d7a20dc`、Router `ba2ea123` 和 Warehouse `80fede40` 均由本轮启动，9 项跨产品 dApp 场景已通过。剩余一项是需要资金的 Sepolia 真实交易 `WL-E2E-001`。
+
+## Warehouse
+
+| 批次 | 模式及产品版本 | 通过 | 失败 | 跳过 | 未执行 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [2026-11-29 03:00](https://tester.tidukongjian.com/report/runs/2026-11-29_03-00-00+0800/index.html) | GPU 制品模式，未记录 Warehouse SHA | 0 | 71 | 23 | 0 |
+| 2026-11-30，修正前置条件后 | 本地源码，Warehouse `80fede40` | 87 | 5 | 0 | 2 |
+| 2026-11-30，Warehouse PR #151 候选 | 本地源码，Warehouse `708cfdf` | 94 | 0 | 0 | 0 |
+
+历史 GPU 批次的失败大量集中在约 50 毫秒内。配置了本地 PostgreSQL、文件目录和 S3 端点后，API 与浏览器用例能实际运行。测试前端通过同源代理访问 API 和 WebDAV，UI 用例等待个人空间加载完成，并使用每轮上传的文件验证进度、预览、下载、排序和重命名。管理员测试用批次账号，403 用独立普通用户，配额用可写的 1 KiB 测试用户。
+
+社区 `80fede40` 的真实失败包括 WH-API-046 过期链接仍重定向，以及 WH-API-048、051 新建定向分享没有同步投影，导致接收列表和二次分享链路不可用。WH-API-060、073 在修复测试用户的地址及权限后通过。候选批次使用一个 worker、零重试。它覆盖管理员、配额、公开分享、定向分享、S3、WebDAV 及浏览器文件流程。 [Warehouse PR #151](https://github.com/yeying-community/warehouse/pull/151)
 
 ## Book
 

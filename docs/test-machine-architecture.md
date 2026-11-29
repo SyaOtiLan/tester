@@ -89,7 +89,7 @@ ss -ltn
 | watcher 项目清单 | `/opt/deploy/tester/projects.json` | `enabled` 只控制 main watcher，不控制 Playwright 全量项目范围 |
 | Tester 报告和私有运行数据 | `/data/test-results` 与 `/data/test-results-private` | 前者可由站点发布；后者禁止被 Nginx 暴露 |
 | Tester 登录与控制数据库 | 私有控制数据目录中的 SQLite | 启动时自动 migration；由 config backup 做一致性备份 |
-| 产品源码 | `/root/code/<repo>` | 以各仓库 `origin/main` 为准；本地源码 runner 用 detached worktree |
+| 产品源码 | `/root/code/<repo>` | 优先取 `upstream/main`，缺少 upstream 时取 `origin/main`，在 detached worktree 运行并记录实际 SHA |
 
 GPU 当前配置使用 `/opt/deploy/tester/runtime.json`、`/opt/deploy/tester/projects.json` 和 `/opt/deploy/tester/.env.local`。`runtime.json` 中的每日计划于 2026-11-28 启用，配置修改前生成了 `/opt/backup` 中的标准备份归档。更新 `.env.local` 时不要只写入 URL 让 preflight 变绿；先确认服务确实启动、健康检查通过，并核实数据库迁移已应用。Watcher 开启不等于服务已部署。当前 watcher 适配和源码模式依赖范围见 [控制服务](test-control.md) 与[本地源码模式](local-source-mode.md)。
 
@@ -105,7 +105,7 @@ GPU 当前配置使用 `/opt/deploy/tester/runtime.json`、`/opt/deploy/tester/p
 4. 对每个产品运行 `local_test_readiness.py <project> --require-services` 或相应部署健康检查。
 5. 先跑单项目 smoke，再跑完整项目套件。
 
-本地源码模式会在已有 middleware 上启动产品 `origin/main` 的 detached worktree，详见[本地源码测试模式](local-source-mode.md)。它会隔离 Router 的 E2E PostgreSQL 数据库，并在测试结束后恢复本地 Node 应用回调和停止本轮进程。它不会为 Orchestrator 凭空生成 backend `.env`，也不会重置 Project/Social 共享数据库。
+本地源码模式会在已有 middleware 上从所选社区 main 提交启动产品，详见[本地源码测试模式](local-source-mode.md)。它会隔离 Router 的 E2E PostgreSQL 数据库，并在测试结束后恢复本地 Node 应用回调和停止本轮进程。它不会为 Orchestrator 凭空生成 backend `.env`，也不会重置 Project/Social 共享数据库。
 
 ## 文档迭代
 

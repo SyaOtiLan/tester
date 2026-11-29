@@ -20,6 +20,7 @@
  * handler responds 507 "Insufficient Storage"; MKCOL is exempt (0 additional
  * size), PUT/POST use the request body size.
  */
+import { Wallet } from 'ethers';
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, envFor } from '../fixtures';
 import { acquireToken, authedRequest, getUserInfo } from '../helpers/auth';
@@ -65,7 +66,7 @@ test.describe(localizedTitle("【配额】配额执行（quota enforcement）", 
     const admin = await authedRequest(apiBase()!, adminToken);
     try {
       const create = await admin.post('/api/v1/admin/users/create', {
-        data: { username, password, quota: quotaBytes },
+        data: { username, password, quota: quotaBytes, permissions: ['create', 'read'], wallet_address: Wallet.createRandom().address },
       });
       expect(create.status()).toBe(201);
 

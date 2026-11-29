@@ -20,7 +20,7 @@
  * button and uploads go straight to the hidden <input type=file>.
  */
 import { localizedTitle } from '../../../shared/title';
-import { test, expect, baseURLFor, envFor } from '../fixtures';
+import { test, expect, baseURLFor } from '../fixtures';
 import type { Page } from '@playwright/test';
 import { Wallet } from 'ethers';
 
@@ -49,8 +49,6 @@ test(localizedTitle("【文件管理与导航界面 / E2E】 创建文件夹，�
   recorder,
 }) => {
   skipIfNoService();
-  const env = envFor('warehouse');
-  test.skip(!env['WAREHOUSE_WALLET_PRIVATE_KEY'], 'WAREHOUSE_WALLET_PRIVATE_KEY not configured');
 
   const ts = Date.now();
   const folderName = `e2e-${ts}`;
@@ -59,7 +57,7 @@ test(localizedTitle("【文件管理与导航界面 / E2E】 创建文件夹，�
 
   const freshPk = Wallet.createRandom().privateKey;
   await page.goto(baseURL!, { waitUntil: 'domcontentloaded' });
-  await seedAuthenticatedSession(page, baseURL!, freshPk);
+  await seedAuthenticatedSession(page, baseURL!, freshPk, true);
 
   // The default post-login view is the /personal file browser. Wait for its
   // toolbar (the icon-only action cluster) to mount.
@@ -93,11 +91,9 @@ test(localizedTitle("【文件管理与导航界面 / E2E】 创建文件夹，�
     await recorder.step(page, `上传文件 ${fileName}`);
 
     // --- 3) Download the file ----------------------------------------------
-    const fileRow = rowByName(page, fileName);
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 15_000 }),
-      // The inline download icon is the first link button in the row actions.
-      fileRow.locator('.actions .el-button').first().click(),
+      rowMenuAction(page, fileName, '下载'),
     ]);
     expect(download.suggestedFilename()).toBe(fileName);
     await recorder.step(page, '下载文件');

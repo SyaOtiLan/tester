@@ -23,6 +23,94 @@ def load_manager():
 
 
 class LocalSourceModeTests(unittest.TestCase):
+    def test_repository_readiness_prefers_community_upstream_main(self):
+        path = ROOT / "scripts/local_test_readiness.py"
+        spec = importlib.util.spec_from_file_location("tester_local_test_readiness", path)
+        readiness = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(readiness)
+        remote_head = "a" * 40
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder) / "warehouse"
+            repo.mkdir()
+            completed = subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=f"{remote_head}\trefs/heads/main\n", stderr=""
+            )
+            with mock.patch.object(readiness, "run_git", side_effect=[".git", "origin\nupstream"]), \
+                 mock.patch.object(readiness.subprocess, "run", return_value=completed) as run:
+                result = readiness.repository_status("warehouse", repo)
+
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["remote"], "upstream")
+        self.assertEqual(result["main_commit"], remote_head[:12])
+        self.assertIn("upstream/main", result["detail"])
+        self.assertEqual(run.call_args.args[0][4], "upstream")
+
+    def test_repository_readiness_falls_back_to_origin_without_upstream(self):
+        path = ROOT / "scripts/local_test_readiness.py"
+        spec = importlib.util.spec_from_file_location("tester_local_test_readiness", path)
+        readiness = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(readiness)
+        remote_head = "b" * 40
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder) / "warehouse"
+            repo.mkdir()
+            completed = subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=f"{remote_head}\trefs/heads/main\n", stderr=""
+            )
+            with mock.patch.object(readiness, "run_git", side_effect=[".git", "origin"]), \
+                 mock.patch.object(readiness.subprocess, "run", return_value=completed) as run:
+                result = readiness.repository_status("warehouse", repo)
+
+        self.assertEqual(result["remote"], "origin")
+        self.assertIn("origin/main", result["detail"])
+        self.assertEqual(run.call_args.args[0][4], "origin")
+
+    def test_local_source_readiness_requires_middleware_and_free_product_ports(self):
+        path = ROOT / "scripts/local_test_readiness.py"
+        spec = importlib.util.spec_from_file_location("tester_local_test_readiness", path)
+        readiness = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(readiness)
+        config = {
+            "projects": {"node": {"repositories": ["node"], "services": ["postgresql", "node-api"]}},
+            "services": {
+                "postgresql": {"port": 5432, "kind": "middleware"},
+                "node-api": {"url_key": "NODE_API_URL", "default_port": 8100},
+            },
+        }
+        source_root = Path("/source")
+        env = {"NODE_API_URL": "http://localhost:8100"}
+        with mock.patch.object(readiness, "repository_status", return_value={"name": "node", "status": "ready"}), \
+             mock.patch.object(readiness, "tcp_ready", side_effect=lambda host, port: port == 5432):
+            result = readiness.plan(config, source_root, ["node"], env, True, 10000, True)
+
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(
+            {service["name"]: service["status"] for service in result["services"]},
+            {"postgresql": "ready", "node-api": "ready"},
+        )
+
+    def test_local_source_readiness_blocks_busy_isolated_product_port(self):
+        path = ROOT / "scripts/local_test_readiness.py"
+        spec = importlib.util.spec_from_file_location("tester_local_test_readiness", path)
+        readiness = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(readiness)
+        config = {
+            "projects": {"node": {"repositories": ["node"], "services": ["postgresql", "node-api"]}},
+            "services": {
+                "postgresql": {"port": 5432, "kind": "middleware"},
+                "node-api": {"url_key": "NODE_API_URL", "default_port": 8100},
+            },
+        }
+        source_root = Path("/source")
+        env = {"NODE_API_URL": "http://localhost:8100"}
+        with mock.patch.object(readiness, "repository_status", return_value={"name": "node", "status": "ready"}), \
+             mock.patch.object(readiness, "tcp_ready", return_value=True):
+            result = readiness.plan(config, source_root, ["node"], env, True, 10000, True)
+
+        self.assertEqual(result["status"], "blocked")
+        node_api = next(service for service in result["services"] if service["name"] == "node-api")
+        self.assertIn("already in use", node_api["detail"])
+
     def test_dependency_manifest_covers_safe_full_projects(self):
         manifest = json.loads((ROOT / "local-test-dependencies.json").read_text())
         self.assertEqual(len(manifest["full_run_projects"]), 11)
@@ -41,7 +129,7 @@ class LocalSourceModeTests(unittest.TestCase):
 
     def test_local_manager_and_readiness_have_help(self):
         for script in ("scripts/local-source-services.py", "scripts/local_test_readiness.py"):
-            result = subprocess.run(["python3", str(ROOT / script), "--help"], capture_output=True, text=True)
+            result = subprocess.run([sys.executable, str(ROOT / script), "--help"], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
         result = subprocess.run(["bash", "-n", str(ROOT / "scripts/run-full-on-test-machine.sh")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -75,17 +163,64 @@ class LocalSourceModeTests(unittest.TestCase):
         source = (ROOT / "scripts/local-source-services.py").read_text()
         self.assertIn('TESTER_LOCAL_SERVICE_START_TIMEOUT", "300"', source)
 
-    def test_local_warehouse_fixture_disables_s3_without_master_key(self):
+    def test_local_warehouse_fixture_enables_s3_with_ephemeral_master_key(self):
         manager = load_manager()
         with tempfile.TemporaryDirectory() as folder:
             repo = Path(folder) / "warehouse"
             repo.mkdir()
             sources = {"warehouse": repo}
-            cwd, command, env = manager.command_for("warehouse-api", sources, manager.DEFAULT_PORTS)
+            master_key = "a" * 43 + "="
+            cwd, command, env = manager.command_for("warehouse-api", sources, manager.DEFAULT_PORTS, master_key)
 
         self.assertEqual(cwd, repo)
         self.assertEqual(command[0], "bin/warehouse")
-        self.assertEqual(env["WAREHOUSE_S3_ENABLED"], "false")
+        self.assertEqual(env["WAREHOUSE_S3_ENABLED"], "true")
+        self.assertEqual(env["WAREHOUSE_S3_CREDENTIAL_MASTER_KEY"], master_key)
+
+    def test_warehouse_database_isolated_to_loopback_postgres(self):
+        manager = load_manager()
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "config.yaml"
+            config.write_text(
+                "database:\n  host: 127.0.0.1\n  port: 5432\n  username: warehouse_app\n"
+            )
+            with mock.patch.object(manager.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+                manager.create_warehouse_test_database(config, "tester_warehouse_e2e_a1b2c3d4")
+            self.assertIn('CREATE DATABASE "tester_warehouse_e2e_a1b2c3d4" OWNER "warehouse_app"', run.call_args.args[0][-1])
+            with self.assertRaisesRegex(RuntimeError, "loopback PostgreSQL"):
+                config.write_text(
+                    "database:\n  host: 203.0.113.5\n  port: 5432\n  username: warehouse_app\n"
+                )
+                manager.create_warehouse_test_database(config, "tester_warehouse_e2e_a1b2c3d4")
+
+    def test_warehouse_database_cleanup_only_accepts_managed_name(self):
+        manager = load_manager()
+        with mock.patch.object(manager.subprocess, "run") as run:
+            manager.drop_warehouse_test_database("webdav")
+            run.assert_not_called()
+            manager.drop_warehouse_test_database("tester_warehouse_e2e_a1b2c3d4")
+        self.assertIn('DROP DATABASE IF EXISTS "tester_warehouse_e2e_a1b2c3d4" WITH (FORCE)', run.call_args.args[0][-1])
+
+    def test_warehouse_fixture_user_sql_uses_bcrypt_and_unlimited_quota(self):
+        manager = load_manager()
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "config.yaml"
+            config.write_text(
+                "database:\n  host: 127.0.0.1\n  port: 5432\n  username: warehouse_app\n"
+            )
+            completed = subprocess.CompletedProcess([], 0, ":$2y$10$hash\n", "")
+            with mock.patch.object(manager.subprocess, "run", side_effect=[completed, completed]) as run:
+                manager.seed_warehouse_fixture_user(
+                    config,
+                    "tester_warehouse_e2e_a1b2c3d4",
+                    "tester-warehouse-e2e",
+                    "tester-e2e-pass",
+                    "0x" + "a" * 40,
+                )
+            sql = run.call_args.args[0][-1]
+            self.assertIn("'{bcrypt}$2y$10$hash'", sql)
+            self.assertIn("'CRUD', 0, 0", sql)
+            self.assertIn("ON CONFLICT (username) DO NOTHING", sql)
 
     def test_node_local_config_rewrites_identity_origins_with_isolated_ports(self):
         manager = load_manager()
@@ -188,6 +323,58 @@ class LocalSourceModeTests(unittest.TestCase):
         self.assertNotIn("keep-secret", manager.dsn_with_database(source, "tester_router_e2e_a1b2c3d4").split("@")[-1])
         with self.assertRaisesRegex(RuntimeError, "invalid isolated"):
             manager.dsn_with_database(source, "router")
+
+    def test_router_identity_callback_uses_local_router_api(self):
+        manager = load_manager()
+        router_url = "http://127.0.0.1:13011/"
+        callback = manager.local_router_identity_callback_url(router_url)
+        self.assertEqual(callback, "http://127.0.0.1:13011/api/v1/public/oauth/identity/callback")
+        with self.assertRaisesRegex(RuntimeError, "loopback"):
+            manager.local_router_identity_callback_url("https://router.example.invalid")
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "router.yaml"
+            config.write_text("identity:\n  callback_url: \"\"\n")
+            configured = manager.configure_router_identity_callback(config, router_url)
+            self.assertEqual(configured, callback)
+            self.assertEqual(manager.yaml_scalar(config, "identity", "callback_url"), callback)
+
+    def test_router_listener_verification_uses_lsof_when_ss_is_unavailable(self):
+        manager = load_manager()
+        which = lambda name: "/usr/sbin/lsof" if name == "lsof" else None
+        with mock.patch.object(manager.shutil, "which", side_effect=which), \
+             mock.patch.object(manager.subprocess, "check_output", return_value="p123\nn127.0.0.1:13011\n") as check_output:
+            manager.verify_router_listener("http://127.0.0.1:13011")
+        check_output.assert_called_once_with(
+            ["lsof", "-nP", "-iTCP:13011", "-sTCP:LISTEN", "-Fn"], text=True
+        )
+
+        with mock.patch.object(manager.shutil, "which", side_effect=which), \
+             mock.patch.object(manager.subprocess, "check_output", return_value="p123\nn*:13011\n"):
+            with self.assertRaisesRegex(RuntimeError, "must listen only on loopback"):
+                manager.verify_router_listener("http://127.0.0.1:13011")
+
+    def test_wallet_dependency_does_not_require_router_identity_app(self):
+        manager = load_manager()
+        self.assertFalse(manager.should_update_node_identity_redirect(["wallet"]))
+        self.assertTrue(manager.should_update_node_identity_redirect(["router"]))
+        self.assertTrue(manager.should_update_node_identity_redirect(["wallet", "router"]))
+
+    def test_any_node_api_dependency_uses_an_isolated_node_fixture(self):
+        manager = load_manager()
+        self.assertTrue(manager.should_create_node_fixture(["node-api"]))
+        self.assertFalse(manager.should_create_node_fixture(["warehouse-api"]))
+
+    def test_router_identity_app_fixture_is_limited_to_the_loopback_callback(self):
+        manager = load_manager()
+        app_id = "2cef5638-2997-4895-8ad8-7b4022dd2d0e"
+        callback = "http://127.0.0.1:13011/api/v1/public/oauth/identity/callback"
+        sql = manager.router_identity_application_insert_sql(app_id, callback)
+        self.assertIn("INSERT INTO node.applications", sql)
+        self.assertIn(app_id, sql)
+        self.assertIn(callback, sql)
+        self.assertIn("BUSINESS_STATUS_ONLINE", sql)
+        with self.assertRaisesRegex(RuntimeError, "loopback"):
+            manager.router_identity_application_insert_sql(app_id, "https://router.example.invalid/callback")
 
     def test_router_private_config_points_to_the_ephemeral_database(self):
         manager = load_manager()

@@ -9,7 +9,7 @@
  *     `/admin/*` route is bounced by `AdminOnlyRoute` to `/workspace/entry`,
  *     which then resolves to a workspace page — never staying on `/admin/*`.
  *
- * Both seed a real SIWE wallet session via `seedWalletSession`.
+ * Both seed a wallet message-signature API session via `seedWalletSession`.
  * Verified against router `web/src/App.jsx` (`AdminOnlyRoute`, `isAdmin`) +
  * `web/src/components/Header.jsx`.
  */

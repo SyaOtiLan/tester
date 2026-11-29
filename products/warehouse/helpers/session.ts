@@ -48,6 +48,7 @@ export async function seedAuthenticatedSession(
   page: Page,
   baseURL: string,
   privateKey: string,
+  waitForPersonalFiles = false,
 ): Promise<SeededSession> {
   const wallet = new Wallet(privateKey);
   const address = wallet.address;
@@ -107,7 +108,19 @@ export async function seedAuthenticatedSession(
   // webdav health pings, etc.) so `networkidle` never fires — use
   // `domcontentloaded` and let the test wait for the post-login DOM
   // (`.side-panel` / `.right .task-button`) before asserting.
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  if (waitForPersonalFiles) {
+    const [listing] = await Promise.all([
+      page.waitForResponse(response =>
+        response.request().method() === 'PROPFIND' &&
+        /^\/dav\/personal\/?$/.test(new URL(response.url()).pathname) &&
+        response.status() === 207),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ]);
+    await listing.finished();
+    await page.locator('.el-table .el-loading-mask').waitFor({ state: 'hidden' });
+  } else {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+  }
 
   return { token: result.token, address };
 }

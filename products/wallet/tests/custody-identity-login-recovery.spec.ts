@@ -44,8 +44,8 @@ interface CurrentAccountResult {
 
 test(
   localizedTitle(
-    '【云端密钥托管与恢复 / E2E】恢复后使用原 Wallet Identity 登录',
-    'cloud recovery restores the same Wallet Identity and completes dApp login',
+    '【云端密钥托管与恢复 / E2E】 CUST-073 恢复后使用原 Wallet Identity 登录',
+    'CUST-073: cloud recovery restores the same Wallet Identity and completes dApp login',
   ),
   async ({ recorder }) => {
     const ctxA = await loadWalletContext();

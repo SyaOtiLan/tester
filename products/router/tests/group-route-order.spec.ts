@@ -266,7 +266,7 @@ async function getRetryTimes(
   return setting!.value;
 }
 
-function executeDisposableDatabaseStatement(query: string): string {
+function executeDisposableDatabaseStatements(queries: string[]): string {
   const env = envFor('router');
   const engine = env['ROUTER_GROUP_ROUTE_E2E_DB_ENGINE'];
   const host = env['ROUTER_GROUP_ROUTE_E2E_DB_HOST'];
@@ -281,7 +281,9 @@ function executeDisposableDatabaseStatement(query: string): string {
   expect(port ?? '').toMatch(/^\d+$/);
   expect(username).toBeTruthy();
   expect(password).toBeTruthy();
-  expect(query).not.toContain(';');
+  expect(queries.length).toBeGreaterThan(0);
+  for (const query of queries) expect(query).not.toContain(';');
+  const query = `${queries.map((statement) => statement.trim()).join(';\n')};`;
   if (engine === 'mysql') {
     return execFileSync(
       'mysql',
@@ -298,7 +300,12 @@ function executeDisposableDatabaseStatement(query: string): string {
         '-e',
         query,
       ],
-      { env: { ...process.env, MYSQL_PWD: password }, stdio: 'pipe', encoding: 'utf8' },
+      {
+        env: { ...process.env, MYSQL_PWD: password },
+        stdio: 'pipe',
+        encoding: 'utf8',
+        timeout: 60_000,
+      },
     ).trim();
   }
   return execFileSync(
@@ -319,29 +326,48 @@ function executeDisposableDatabaseStatement(query: string): string {
       '-c',
       query,
     ],
-    { env: { ...process.env, PGPASSWORD: password }, stdio: 'pipe', encoding: 'utf8' },
+    {
+      env: { ...process.env, PGPASSWORD: password },
+      stdio: 'pipe',
+      encoding: 'utf8',
+      timeout: 60_000,
+    },
   ).trim();
 }
 
-function groupCounter(
-  userID: string,
-  groupID: string,
-  field: 'consumed_quota' | 'reserved_quota',
-): number {
-  expect(userID).toMatch(/^[a-zA-Z0-9-]+$/);
-  expect(groupID).toMatch(/^[a-zA-Z0-9-]+$/);
-  const value = executeDisposableDatabaseStatement(
-    `SELECT COALESCE(SUM(${field}), 0) FROM group_quota_counters WHERE user_id = '${userID}' AND group_id = '${groupID}' AND counter_type = 'daily'`,
-  );
-  expect(value).toMatch(/^\d+$/);
-  return Number(value);
+function executeDisposableDatabaseStatement(query: string): string {
+  return executeDisposableDatabaseStatements([query]);
 }
 
-function cancelPackageEntitlement(userID: string, packageID: string): void {
+function groupCounters(
+  userID: string,
+  groupIDs: string[],
+  field: 'consumed_quota' | 'reserved_quota',
+): Map<string, number> {
   expect(userID).toMatch(/^[a-zA-Z0-9-]+$/);
+  expect(groupIDs.length).toBeGreaterThan(0);
+  for (const groupID of groupIDs) expect(groupID).toMatch(/^[a-zA-Z0-9-]+$/);
+  const value = executeDisposableDatabaseStatement(
+    `SELECT group_id, COALESCE(SUM(${field}), 0) FROM group_quota_counters WHERE user_id = '${userID}' AND group_id IN (${groupIDs.map((groupID) => `'${groupID}'`).join(',')}) AND counter_type = 'daily' GROUP BY group_id`,
+  );
+  const counters = new Map<string, number>();
+  const separator = envFor('router').ROUTER_GROUP_ROUTE_E2E_DB_ENGINE === 'mysql' ? '\t' : '|';
+  for (const row of value.split(/\r?\n/).filter(Boolean)) {
+    const [groupID, count] = row.split(separator);
+    const normalizedGroupID = groupID?.trim();
+    expect(normalizedGroupID).toBeTruthy();
+    expect(count ?? '').toMatch(/^\d+$/);
+    counters.set(normalizedGroupID!, Number(count));
+  }
+  return counters;
+}
+
+function cancelPackageEntitlements(userIDs: string[], packageID: string): void {
+  expect(userIDs.length).toBeGreaterThan(0);
+  for (const userID of userIDs) expect(userID).toMatch(/^[a-zA-Z0-9-]+$/);
   expect(packageID).toMatch(/^[a-zA-Z0-9-]+$/);
   executeDisposableDatabaseStatement(
-    `UPDATE user_package_subscriptions SET status = 4 WHERE user_id = '${userID}' AND package_id = '${packageID}' AND status = 1`,
+    `UPDATE user_package_subscriptions SET status = 4 WHERE user_id IN (${userIDs.map((userID) => `'${userID}'`).join(',')}) AND package_id = '${packageID}' AND status = 1`,
   );
 }
 
@@ -468,16 +494,18 @@ async function removeTestGroups(
   fixtures: TestGroupFixture[],
   userIDs: string[],
 ): Promise<void> {
+  const uniqueUserIDs = [...new Set(userIDs)];
+  const fixtureGroupIDs = fixtures.map((fixture) => fixture.groupID);
+  const fixturePackageIDs = fixtures.map((fixture) => fixture.packageID);
+  for (const id of [...uniqueUserIDs, ...fixtureGroupIDs, ...fixturePackageIDs]) {
+    expect(id).toMatch(/^[a-zA-Z0-9-]+$/);
+  }
+  const groupColumn = envFor('router').ROUTER_GROUP_ROUTE_E2E_DB_ENGINE === 'postgres' ? '"group"' : '`group`';
+  executeDisposableDatabaseStatements([
+    `UPDATE user_package_subscriptions SET status = 4 WHERE user_id IN (${uniqueUserIDs.map((id) => `'${id}'`).join(',')}) AND package_id IN (${fixturePackageIDs.map((id) => `'${id}'`).join(',')}) AND status = 1`,
+    `UPDATE users SET ${groupColumn} = '' WHERE id IN (${uniqueUserIDs.map((id) => `'${id}'`).join(',')}) AND ${groupColumn} IN (${fixtureGroupIDs.map((id) => `'${id}'`).join(',')})`,
+  ]);
   for (const fixture of fixtures) {
-    for (const userID of userIDs) {
-      cancelPackageEntitlement(userID, fixture.packageID);
-      expect(fixture.groupID).toMatch(/^[a-zA-Z0-9-]+$/);
-      const column =
-        envFor('router').ROUTER_GROUP_ROUTE_E2E_DB_ENGINE === 'postgres' ? '"group"' : '`group`';
-      executeDisposableDatabaseStatement(
-        `UPDATE users SET ${column} = '' WHERE id = '${userID}' AND ${column} = '${fixture.groupID}'`,
-      );
-    }
     const packageDelete = (await (
       await admin.delete(`${ADMIN_PACKAGES}/${fixture.packageID}`)
     ).json()) as Envelope<unknown>;
@@ -893,8 +921,9 @@ async function runRemainingGroupRouteScenarios(context: GroupRouteScenarioContex
       message: 'fixture unavailable',
     },
   ];
-  const consumedA = groupCounter(userID, firstGroup, 'consumed_quota');
-  const consumedB = groupCounter(userID, preferredGroup, 'consumed_quota');
+  const initialCounters = groupCounters(userID, [firstGroup, preferredGroup], 'consumed_quota');
+  const consumedA = initialCounters.get(firstGroup) ?? 0;
+  const consumedB = initialCounters.get(preferredGroup) ?? 0;
   const settledFallback = await requestWithGroupOrder(userContext, orderAFirst, logicalModel, {
     tokenName: `gr009-${Date.now()}`,
   });
@@ -908,10 +937,12 @@ async function runRemainingGroupRouteScenarios(context: GroupRouteScenarioContex
   expect.soft(successRows[0]?.fallback_count ?? 0).toBeGreaterThan(0);
   const charge = Number(successRows[0]?.quota);
   expect.soft(charge).toBeGreaterThan(0);
-  expect.soft(groupCounter(userID, firstGroup, 'consumed_quota')).toBe(consumedA);
-  expect.soft(groupCounter(userID, preferredGroup, 'consumed_quota')).toBe(consumedB + charge);
-  for (const group of [firstGroup, preferredGroup]) {
-    expect.soft(groupCounter(userID, group, 'reserved_quota')).toBe(0);
+  const settledCounters = groupCounters(userID, [firstGroup, preferredGroup], 'consumed_quota');
+  expect.soft(settledCounters.get(firstGroup) ?? 0).toBe(consumedA);
+  expect.soft(settledCounters.get(preferredGroup) ?? 0).toBe(consumedB + charge);
+  const reservedCounters = groupCounters(userID, [firstGroup, preferredGroup], 'reserved_quota');
+  for (const groupID of [firstGroup, preferredGroup]) {
+    expect.soft(reservedCounters.get(groupID) ?? 0).toBe(0);
   }
   stub.reset();
 
@@ -1122,8 +1153,7 @@ async function runRemainingGroupRouteScenarios(context: GroupRouteScenarioContex
   const staleOrderResult = await requestWithGroupOrder(userContext, orderAFirst, logicalModel, {
     tokenName: `gr003-${Date.now()}`,
     beforeRelay: async () => {
-      cancelPackageEntitlement(userID, firstGroupFixture.packageID);
-      cancelPackageEntitlement(adminUserID, firstGroupFixture.packageID);
+      cancelPackageEntitlements([userID, adminUserID], firstGroupFixture.packageID);
     },
   });
   expect.soft(staleOrderResult.status).toBe(200);
@@ -1168,6 +1198,138 @@ function normalizedURL(value: string): string {
 
 test(
   localizedTitle(
+    '【分组顺序 / API】 GR-E2E-014 创建 Token 后持久化并读取分组顺序',
+    'GR-E2E-014: Token group order persists and can be read back',
+  ),
+  async () => {
+    const env = envFor('router');
+    test.setTimeout(120_000);
+    test.skip(
+      env.ROUTER_GROUP_ROUTE_E2E_ENABLED !== 'true',
+      'Enable the disposable Router group-route E2E fixture',
+    );
+    const local = activeTestEnv === 'local';
+    if (local)
+      expect(env.ROUTER_GROUP_ROUTE_E2E_DB_NAME).toMatch(/^tester_router_e2e_[a-f0-9]{8}$/);
+    else expect(activeTestEnv).toBe('test');
+
+    const baseURL = baseURLFor('router');
+    const allowedURL = env.ROUTER_GROUP_ROUTE_E2E_ALLOWED_ROUTER_URL ?? '';
+    expect(baseURL).toBeTruthy();
+    expect(allowedURL).not.toBe('');
+    expect(normalizedURL(baseURL!)).toBe(normalizedURL(allowedURL));
+    expect(['127.0.0.1', 'localhost', '::1']).toContain(new URL(baseURL!).hostname);
+
+    const userPrivateKey = local
+      ? Wallet.createRandom().privateKey
+      : (env.ROUTER_GROUP_ROUTE_E2E_USER_PRIVATE_KEY ?? '');
+    const adminPrivateKey =
+      (local ? env.ROUTER_ADMIN_PRIVATE_KEY : env.ROUTER_GROUP_ROUTE_E2E_ADMIN_PRIVATE_KEY) ?? '';
+    const logicalModel = env.ROUTER_GROUP_ROUTE_E2E_MODEL ?? (local ? 'group-router-fixture' : '');
+    const upstreamModel =
+      env.ROUTER_GROUP_ROUTE_E2E_UPSTREAM_MODEL_B ?? (local ? 'group-b-primary' : '');
+    const stubPort = Number(env.ROUTER_GROUP_ROUTE_E2E_STUB_PORT?.trim() || '39091');
+    expect(userPrivateKey).not.toBe('');
+    expect(adminPrivateKey).not.toBe('');
+    expect(logicalModel).not.toBe('');
+    expect(upstreamModel).not.toBe('');
+    expect(env.ROUTER_GROUP_ROUTE_E2E_DATABASE_DISPOSABLE).toBe('true');
+    expect(Number.isInteger(stubPort) && stubPort > 0 && stubPort < 65536).toBe(true);
+
+    const stub = await startUpstreamStub({
+      port: stubPort,
+      actionsByModel: {
+        [upstreamModel]: [{ kind: 'success', marker: 'persisted-order-fixture' }],
+      },
+    });
+    let ctx: Awaited<ReturnType<typeof apiContext>> | undefined;
+    let admin: Awaited<ReturnType<typeof createAdminContext>> | undefined;
+    let userID = '';
+    let adminUserID = '';
+    let tokenID = '';
+    const fixtures: TestGroupFixture[] = [];
+
+    try {
+      const user = await loginWithWallet(baseURL!, userPrivateKey);
+      const adminIdentity = await loginWithWallet(baseURL!, adminPrivateKey);
+      expect(user.userId).not.toBe(adminIdentity.userId);
+      userID = user.userId.trim();
+      adminUserID = adminIdentity.userId.trim();
+      ctx = await apiContext(baseURL!, { Authorization: `Bearer ${user.token}` });
+      admin = await createAdminContext(baseURL!, adminPrivateKey);
+
+      const beforeFixture = (await (await ctx.get(AVAILABLE_MODELS)).json()) as AvailableModels;
+      expect(beforeFixture.success, beforeFixture.message).toBe(true);
+      expect(beforeFixture.sources ?? []).toEqual([]);
+
+      const availableGroup = await createTestGroup(
+        admin,
+        [userID, adminUserID],
+        `http://127.0.0.1:${stubPort}`,
+        'order-available',
+        logicalModel,
+        [{ name: 'primary', upstreamModel, priority: 100 }],
+      );
+      const emptyGroup = await createTestGroup(
+        admin,
+        [userID, adminUserID],
+        `http://127.0.0.1:${stubPort}`,
+        'order-empty',
+        logicalModel,
+        [],
+      );
+      fixtures.push(availableGroup, emptyGroup);
+
+      const available = (await (await ctx.get(AVAILABLE_MODELS)).json()) as AvailableModels;
+      expect(available.success, available.message).toBe(true);
+      expect(available.data).toContain(logicalModel);
+      const entitledGroupIDs = [
+        ...new Set(
+          (available.sources ?? [])
+            .map((source) => String(source.group_id ?? '').trim())
+            .filter(Boolean),
+        ),
+      ];
+      expect(entitledGroupIDs).toContain(availableGroup.groupID);
+      expect(entitledGroupIDs).toContain(emptyGroup.groupID);
+      const order = [
+        emptyGroup.groupID,
+        availableGroup.groupID,
+        ...entitledGroupIDs.filter(
+          (groupID) => groupID !== emptyGroup.groupID && groupID !== availableGroup.groupID,
+        ),
+      ];
+
+      const createdToken = await createTokenWithGroupOrder(
+        ctx,
+        order,
+        logicalModel,
+        { tokenName: `e2e-group-order-${Date.now()}` },
+      );
+      tokenID = createdToken.id;
+      const persistedTokenResponse = await ctx.get(`${USER_TOKEN}/${tokenID}`);
+      const persistedToken = (await persistedTokenResponse.json()) as Envelope<CreatedToken>;
+      expect(persistedToken.success, persistedToken.message).toBe(true);
+      expect(persistedToken.data?.group_route_order).toEqual(order);
+    } finally {
+      try {
+        if (ctx && tokenID) await ctx.delete(`${USER_TOKEN}/${tokenID}/`).catch(() => {});
+        if (admin && userID && adminUserID && fixtures.length > 0) {
+          await removeTestGroups(admin, fixtures, [userID, adminUserID]);
+        }
+      } finally {
+        if (ctx) await ctx.dispose();
+        if (admin) await admin.dispose();
+        await new Promise<void>((resolve, reject) => {
+          stub.server.close((error) => (error ? reject(error) : resolve()));
+        });
+      }
+    }
+  },
+);
+
+test(
+  localizedTitle(
     '【分组路由 / E2E】 Token 顺序选择首个可用组并跳过无候选组',
     'group routing follows token order and skips groups without candidates',
   ),
@@ -1199,7 +1361,7 @@ test(
     const logicalModel = env.ROUTER_GROUP_ROUTE_E2E_MODEL ?? (local ? 'group-router-fixture' : '');
     const upstreamModel =
       env.ROUTER_GROUP_ROUTE_E2E_UPSTREAM_MODEL_B ?? (local ? 'group-b-primary' : '');
-    const stubPort = Number(env['ROUTER_GROUP_ROUTE_E2E_STUB_PORT'] ?? '39091');
+    const stubPort = Number(env['ROUTER_GROUP_ROUTE_E2E_STUB_PORT']?.trim() || '39091');
     expect(adminPrivateKey).not.toBe('');
     expect(userPrivateKey).not.toBe('');
     expect(logicalModel).not.toBe('');

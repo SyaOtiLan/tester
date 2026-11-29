@@ -13,7 +13,6 @@
  *
  * Requires:
  *   - WAREHOUSE_WEBDAV_URL          (backend API+WebDAV origin)
- *   - WAREHOUSE_WALLET_PRIVATE_KEY  (the target/audience user; SIWE auto-creates it)
  *   - one working owner credential for acquireToken()
  *
  * Source: handler/share_user.go HandleListMine {items:[{id,...}]},
@@ -21,6 +20,7 @@
  * (?shareId=&path=) {items:[...]}, HandleRevoke {id}; a revoked share resolves
  * to ErrShareNotFound → 404.
  */
+import { Wallet } from 'ethers';
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, envFor } from '../fixtures';
 import { acquireToken, loginWithWallet, authedRequest } from '../helpers/auth';
@@ -28,9 +28,6 @@ import { createDirectedShare, putOwnedFile, revokeDirectedShare } from '../helpe
 
 function apiBase(): string | undefined {
   return envFor('warehouse')['WAREHOUSE_WEBDAV_URL'];
-}
-function targetKey(): string | undefined {
-  return envFor('warehouse')['WAREHOUSE_WALLET_PRIVATE_KEY'];
 }
 function hasOwnerCredential(): boolean {
   const env = envFor('warehouse');
@@ -43,7 +40,6 @@ function hasOwnerCredential(): boolean {
 function skipGuards() {
   test.skip(!apiBase(), 'WAREHOUSE_WEBDAV_URL not configured');
   test.skip(!hasOwnerCredential(), 'no warehouse owner credential configured');
-  test.skip(!targetKey(), 'WAREHOUSE_WALLET_PRIVATE_KEY (target audience) not configured');
 }
 
 test.describe(localizedTitle("【文件分享】directed share lifecycle（directed share lifecycle）", "directed share lifecycle"), () => {
@@ -56,9 +52,9 @@ test.describe(localizedTitle("【文件分享】directed share lifecycle（direc
   const fileName = `e2e-directed-life-${stamp}.txt`;
 
   test.beforeAll(async () => {
-    if (!apiBase() || !hasOwnerCredential() || !targetKey()) return;
+    if (!apiBase() || !hasOwnerCredential()) return;
     ownerToken = (await acquireToken(apiBase()!)).token;
-    const target = await loginWithWallet(apiBase()!, targetKey()!);
+    const target = await loginWithWallet(apiBase()!, Wallet.createRandom().privateKey);
     targetToken = target.token;
     targetAddress = target.address;
     const path = await putOwnedFile(apiBase()!, ownerToken, fileName, `life-${stamp}`);
@@ -73,8 +69,13 @@ test.describe(localizedTitle("【文件分享】directed share lifecycle（direc
   });
 
   test.afterAll(async () => {
-    if (apiBase() && ownerToken && shareId) {
-      await revokeDirectedShare(apiBase()!, ownerToken, shareId).catch(() => undefined);
+    if (!apiBase() || !ownerToken) return;
+    const ctx = await authedRequest(apiBase()!, ownerToken);
+    try {
+      if (shareId) await revokeDirectedShare(apiBase()!, ownerToken, shareId);
+      await ctx.delete(`/dav/${fileName}`);
+    } finally {
+      await ctx.dispose();
     }
   });
 
@@ -93,16 +94,6 @@ test.describe(localizedTitle("【文件分享】directed share lifecycle（direc
 
   test(localizedTitle("【定向分享(给指定用户) / API】 WH-API-051 我收到的定向分享列表", "WH-API-051 the target can list the resources shared to them"), async () => {
     skipGuards();
-    // NOTE: the received-list endpoint reads the V3 projection tables
-    // (internal_shared_resources / internal_share_grants), which the backend
-    // only rebuilds from internal_share_items at server startup
-    // (database.ReconcileSharedResources — "safe to run on every startup").
-    // A directed share created at test time therefore does NOT surface here
-    // until the server restarts, so we assert the endpoint returns this
-    // audience's standing received set (this wallet identity has real grants
-    // in the target environment) rather than the just-created share. The
-    // real-time create→see path is covered by WH-API-050/054 against
-    // internal_share_items directly.
     const ctx = await authedRequest(apiBase()!, targetToken);
     try {
       const res = await ctx.get('/api/v1/public/share/user/received');
@@ -110,13 +101,10 @@ test.describe(localizedTitle("【文件分享】directed share lifecycle（direc
       const body = (await res.json()) as {
         items: Array<{ resourceId: string; name: string; permissions: string[] }>;
       };
-      expect(Array.isArray(body.items)).toBe(true);
-      expect(body.items.length).toBeGreaterThanOrEqual(1);
-      for (const it of body.items) {
-        expect(it.resourceId).toBeTruthy();
-        expect(it.name).toBeTruthy();
-        expect(Array.isArray(it.permissions)).toBe(true);
-      }
+      expect(body.items.find((item) => item.name === fileName)).toMatchObject({
+        resourceId: expect.any(String),
+        permissions: ['read'],
+      });
     } finally {
       await ctx.dispose();
     }

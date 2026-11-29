@@ -40,8 +40,8 @@ async function ensureNodeReachable(url: string) {
 
 test(
   localizedTitle(
-    '【dApp 连接与 Provider / DAPP】 真实钱包驱动节点SPA：window.ethereum是YeYing提供商',
-    'real wallet drives node SPA: window.ethereum is the YeYing provider',
+    '【dApp 连接与 Provider / DAPP】 WL-DAPP-006 真实钱包驱动节点SPA：window.ethereum是YeYing提供商',
+    'WL-DAPP-006: real wallet drives node SPA with the YeYing provider',
   ),
   async () => {
     skipIfNoNodeSPA();
@@ -97,8 +97,8 @@ test(
 
 test(
   localizedTitle(
-    '【dApp 连接与 Provider / DAPP】 节点可以通过审批窗口请求帐户',
-    'node can request an account via the approval window',
+    '【dApp 连接与 Provider / DAPP】 WL-DAPP-008 节点可以通过审批窗口请求帐户',
+    'WL-DAPP-008: node can request an account via the approval window',
   ),
   async () => {
     skipIfNoNodeSPA();
@@ -151,8 +151,8 @@ test(
 
 test(
   localizedTitle(
-    '【dApp 连接与 Provider / DAPP】 节点通过 EIP-6963 announceProvider 发现钱包',
-    'node discovers the wallet via EIP-6963 announceProvider',
+    '【dApp 连接与 Provider / DAPP】 WL-DAPP-007 节点通过 EIP-6963 announceProvider 发现钱包',
+    'WL-DAPP-007: node discovers the wallet via EIP-6963 announceProvider',
   ),
   async () => {
     skipIfNoNodeSPA();

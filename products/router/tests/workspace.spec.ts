@@ -1,7 +1,7 @@
 /**
  * router — authenticated workspace read surfaces.
  *
- * With a seeded wallet session (real SIWE token in localStorage), the three
+ * With a seeded wallet session (token obtained from the wallet message-signature API in localStorage), the three
  * primary workspace pages a user lands on all render behind `PrivateRoute`.
  * This spec proves each one mounts its distinctive content:
  *

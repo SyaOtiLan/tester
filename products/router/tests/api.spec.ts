@@ -1,12 +1,12 @@
 /**
- * Router — wallet SIWE login + public status + admin UI smoke.
+ * Router — wallet message-signature login + public status + admin UI smoke.
  *
  * Router auth uses a custom (non-EIP-4361) challenge format
  *   "Login to {SystemName}\nNonce: {nonce}\nAddress: {addr}\nIssued At: {ts}"
  * but the verify flow still uses personal_sign over the returned message.
  *
  * The auth endpoints are protected by a CriticalRateLimit middleware, so
- * the 3 SIWE tests share one login via a serial describe block rather
+ * the wallet message-signature API tests share one login via a serial describe block rather
  * than each paying the cost.
  *
  * Requires:
@@ -52,12 +52,12 @@ test(localizedTitle("【服务健康与公共信息 / API】 GET /api/v1/public/
   }
 });
 
-test.describe(localizedTitle("【钱包自定义 SIWE 鉴权】SIWE钱包登录（串口，共享JWT）（SIWE wallet login (serial, shared JWT)）", "SIWE wallet login (serial, shared JWT)"), () => {
+test.describe(localizedTitle("【兼容钱包消息签名鉴权】钱包消息签名 API（串口，共享JWT）（wallet message-signature API (serial, shared JWT)）", "wallet message-signature API (serial, shared JWT)"), () => {
   test.describe.configure({ mode: 'serial' });
   let tokens: RouterTokens | null = null;
   let challengeMsg = '';
 
-  test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 挑战返回绑定到钱包的自定义格式消息", "challenge returns a custom-format message bound to the wallet"), async () => {
+  test(localizedTitle("【兼容钱包消息签名鉴权 / API】 挑战返回绑定到钱包的自定义格式消息", "challenge returns a custom-format message bound to the wallet"), async () => {
     skipIfNoService();
     const env = envFor('router');
     test.skip(!env['ROUTER_WALLET_PRIVATE_KEY'], 'ROUTER_WALLET_PRIVATE_KEY not configured');
@@ -84,7 +84,7 @@ test.describe(localizedTitle("【钱包自定义 SIWE 鉴权】SIWE钱包登录�
     }
   });
 
-  test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 verify 返回绑定到钱包的 JWT", "verify returns a JWT bound to the wallet"), async () => {
+  test(localizedTitle("【兼容钱包消息签名鉴权 / API】 verify 返回绑定到钱包的 JWT", "verify returns a JWT bound to the wallet"), async () => {
     skipIfNoService();
     const env = envFor('router');
     test.skip(!env['ROUTER_WALLET_PRIVATE_KEY'], 'ROUTER_WALLET_PRIVATE_KEY not configured');
@@ -102,7 +102,7 @@ test.describe(localizedTitle("【钱包自定义 SIWE 鉴权】SIWE钱包登录�
     expect(tokens.userId).toBeTruthy();
   });
 
-  test(localizedTitle("【钱包自定义 SIWE 鉴权 / API】 JWT 解锁受保护的 /profile 端点", "JWT unlocks the protected /profile endpoint"), async () => {
+  test(localizedTitle("【兼容钱包消息签名鉴权 / API】 JWT 解锁受保护的 /profile 端点", "JWT unlocks the protected /profile endpoint"), async () => {
     skipIfNoService();
     test.skip(!tokens, 'previous test did not produce a JWT');
     const ctx = await apiContext(baseURLFor('router')!, {

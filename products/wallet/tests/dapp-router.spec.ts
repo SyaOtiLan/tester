@@ -38,7 +38,7 @@ async function ensureRouterReachable(url: string) {
   }
 }
 
-test(localizedTitle("【dApp 连接与 Provider / DAPP】 真实钱包驱动路由器SPA：window.ethereum是YeYing提供商", "real wallet drives router SPA: window.ethereum is the YeYing provider"), async () => {
+test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-006 真实钱包驱动路由器SPA：window.ethereum是YeYing提供商", "WL-DAPP-006: real wallet drives router SPA with the YeYing provider"), async () => {
   skipIfNoRouterSPA();
   const routerURL = routerWebURLFor()!;
   await ensureRouterReachable(routerURL);
@@ -79,7 +79,7 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 真实钱包驱动路�
   }
 });
 
-test(localizedTitle("【dApp 连接与 Provider / DAPP】 路由器可以通过批准窗口请求帐户", "router can request an account via the approval window"), async () => {
+test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-008 路由器可以通过批准窗口请求帐户", "WL-DAPP-008: router can request an account via the approval window"), async () => {
   skipIfNoRouterSPA();
   const routerURL = routerWebURLFor()!;
   await ensureRouterReachable(routerURL);
@@ -124,7 +124,7 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 路由器可以通过�
   }
 });
 
-test(localizedTitle("【dApp 连接与 Provider / DAPP】 路由器通过 EIP-6963 announceProvider 发现钱包", "router discovers the wallet via EIP-6963 announceProvider"), async () => {
+test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-007 路由器通过 EIP-6963 announceProvider 发现钱包", "WL-DAPP-007: router discovers the wallet via EIP-6963 announceProvider"), async () => {
   skipIfNoRouterSPA();
   const routerURL = routerWebURLFor()!;
   await ensureRouterReachable(routerURL);

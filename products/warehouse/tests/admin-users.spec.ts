@@ -19,6 +19,7 @@
  * HandleCreate (201 adminUserResponse), HandleResetPassword (200 {success}),
  * HandleDelete {username} (used for cleanup).
  */
+import { Wallet } from 'ethers';
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, envFor } from '../fixtures';
 import { acquireToken, authedRequest, getUserInfo } from '../helpers/auth';
@@ -98,7 +99,7 @@ test.describe(localizedTitle("【管理员用户管理】管理员用户管理�
     try {
       // provision a throwaway user
       const create = await ctx.post('/api/v1/admin/users/create', {
-        data: { username, password: 'initial-passw0rd' },
+        data: { username, password: 'initial-passw0rd', wallet_address: Wallet.createRandom().address },
       });
       expect(create.status()).toBe(201);
 

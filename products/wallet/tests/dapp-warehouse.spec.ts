@@ -63,7 +63,7 @@ async function createAndUnlockWalletInPopup(
   return popup;
 }
 
-test(localizedTitle("【dApp 连接与 Provider / DAPP】 真实钱包驱动仓库SPA：window.ethereum是YeYing提供商", "real wallet drives warehouse SPA: window.ethereum is the YeYing provider"), async () => {
+test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-006 真实钱包驱动仓库SPA：window.ethereum是YeYing提供商", "WL-DAPP-006: real wallet drives warehouse SPA with the YeYing provider"), async () => {
   skipIfNoWarehouseSPA();
   const warehouseURL = baseURLFor('warehouse')!;
   await ensureWarehouseReachable(warehouseURL);
@@ -105,7 +105,7 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 真实钱包驱动仓�
   }
 });
 
-test(localizedTitle("【dApp 连接与 Provider / DAPP】 仓库可以通过审批窗口申请账户", "warehouse can request an account via the approval window"), async () => {
+test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-008 仓库可以通过审批窗口申请账户", "WL-DAPP-008: warehouse can request an account via the approval window"), async () => {
   skipIfNoWarehouseSPA();
   const warehouseURL = baseURLFor('warehouse')!;
   await ensureWarehouseReachable(warehouseURL);
@@ -154,7 +154,7 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 仓库可以通过审�
   }
 });
 
-test(localizedTitle("【dApp 连接与 Provider / DAPP】 仓库通过 EIP-6963 announceProvider 发现钱包", "warehouse discovers the wallet via EIP-6963 announceProvider"), async () => {
+test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-007 仓库通过 EIP-6963 announceProvider 发现钱包", "WL-DAPP-007: warehouse discovers the wallet via EIP-6963 announceProvider"), async () => {
   skipIfNoWarehouseSPA();
   const warehouseURL = baseURLFor('warehouse')!;
   await ensureWarehouseReachable(warehouseURL);
