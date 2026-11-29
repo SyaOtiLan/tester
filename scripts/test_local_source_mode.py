@@ -249,6 +249,21 @@ class LocalSourceModeTests(unittest.TestCase):
             self.assertEqual(configured, callback)
             self.assertEqual(manager.yaml_scalar(config, "identity", "callback_url"), callback)
 
+    def test_router_listener_verification_uses_lsof_when_ss_is_unavailable(self):
+        manager = load_manager()
+        which = lambda name: "/usr/sbin/lsof" if name == "lsof" else None
+        with mock.patch.object(manager.shutil, "which", side_effect=which), \
+             mock.patch.object(manager.subprocess, "check_output", return_value="p123\nn127.0.0.1:13011\n") as check_output:
+            manager.verify_router_listener("http://127.0.0.1:13011")
+        check_output.assert_called_once_with(
+            ["lsof", "-nP", "-iTCP:13011", "-sTCP:LISTEN", "-Fn"], text=True
+        )
+
+        with mock.patch.object(manager.shutil, "which", side_effect=which), \
+             mock.patch.object(manager.subprocess, "check_output", return_value="p123\nn*:13011\n"):
+            with self.assertRaisesRegex(RuntimeError, "must listen only on loopback"):
+                manager.verify_router_listener("http://127.0.0.1:13011")
+
     def test_wallet_dependency_does_not_require_router_identity_app(self):
         manager = load_manager()
         self.assertFalse(manager.should_update_node_identity_redirect(["wallet"]))

@@ -613,8 +613,24 @@ def wait_port(url: str, timeout: float | None = None) -> None:
 
 def verify_router_listener(url: str) -> None:
     port = urlparse(url).port
-    listeners = subprocess.check_output(["ss", "-H", "-ltn", f"sport = :{port}"], text=True)
-    addresses = [line.split()[3].rsplit(":", 1)[0].strip("[]") for line in listeners.splitlines()]
+    if shutil.which("ss"):
+        listeners = subprocess.check_output(["ss", "-H", "-ltn", f"sport = :{port}"], text=True)
+        addresses = [line.split()[3].rsplit(":", 1)[0].strip("[]") for line in listeners.splitlines()]
+    elif shutil.which("lsof"):
+        listeners = subprocess.check_output(
+            ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fn"], text=True
+        )
+        addresses = []
+        for line in listeners.splitlines():
+            if not line.startswith("n"):
+                continue
+            address = line[1:].removesuffix(" (LISTEN)")
+            if address.startswith("[") and "]" in address:
+                addresses.append(address[1:address.index("]")])
+            else:
+                addresses.append(address.rsplit(":", 1)[0])
+    else:
+        raise RuntimeError("cannot verify Router loopback listener; install ss or lsof")
     if not addresses or any(host not in {"127.0.0.1", "::1"} for host in addresses):
         raise RuntimeError(f"Router must listen only on loopback for a local test (port {port})")
 
