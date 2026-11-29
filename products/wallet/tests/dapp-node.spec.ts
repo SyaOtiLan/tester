@@ -23,7 +23,7 @@ import { test, expect, baseURLFor } from '../fixtures';
 
 import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
-import { createAndUnlockWallet, waitForApproval } from '../helpers/popup';
+import { createAndUnlockWallet, switchToEthereumNetwork, waitForApproval } from '../helpers/popup';
 
 function skipIfNoNodeSPA() {
   test.skip(!baseURLFor('node'), 'NODE_BASE_URL not configured');
@@ -51,7 +51,8 @@ test(
     const ctx = await loadWalletContext();
     try {
       await stubPublicEndpoints(ctx.context);
-      await createAndUnlockWallet(ctx.context, ctx.extensionId);
+      const popup = await createAndUnlockWallet(ctx.context, ctx.extensionId);
+      await switchToEthereumNetwork(popup);
 
       // Open the node SPA in a new tab. The extension's content script
       // auto-injects `window.ethereum` (EIP-1193) and fires eip6963:announceProvider.

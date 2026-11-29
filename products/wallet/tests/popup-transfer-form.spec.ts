@@ -25,7 +25,7 @@ import { test, expect } from '../fixtures';
 
 import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
-import { byId, createAndUnlockWallet, openPopup } from '../helpers/popup';
+import { byId, createAndUnlockWallet, openPopup, openTransferPage } from '../helpers/popup';
 
 const RECIPIENT = '0x1111111111111111111111111111111111111111';
 const AMOUNT = '1.25';
@@ -39,8 +39,7 @@ test(localizedTitle("【转账与交易 / UI】 转账表单在弹出窗口关�
     const popup = await createAndUnlockWallet(ctx.context, ctx.extensionId);
 
     // -- Step 2: enter the transfer screen ------------------------------
-    await byId(popup, 'transferBtn').click();
-    await byId(popup, 'transferPage').waitFor({ state: 'visible' });
+    await openTransferPage(popup);
     await recorder.step(popup, '转账页（空表）', {
       note: '从主页点"转账"按钮进入。第一次打开时字段为空。',
     });

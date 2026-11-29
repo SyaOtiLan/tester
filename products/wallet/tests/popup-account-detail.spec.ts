@@ -23,7 +23,7 @@ import { byId, createAndUnlockWallet, TEST_PASSWORD } from '../helpers/popup';
 
 /** Header switcher → 账户管理 → open the first account's detail page. */
 async function openFirstAccountDetail(popup: import('@playwright/test').Page): Promise<void> {
-  await byId(popup, 'accountHeader').click();
+  await byId(popup, 'accountDropdownBtn').click();
   await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
   await byId(popup, 'manageAccountsBtn').click();
   await byId(popup, 'accountsPage').waitFor({ state: 'visible' });
@@ -101,7 +101,7 @@ test(localizedTitle("【账户管理 / UI】 WL-UI-015 导出账户", "WL-UI-015
     const popup = await createAndUnlockWallet(ctx.context, ctx.extensionId);
 
     // Open the accounts-management page and its ⋯ menu.
-    await byId(popup, 'accountHeader').click();
+    await byId(popup, 'accountDropdownBtn').click();
     await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
     await byId(popup, 'manageAccountsBtn').click();
     await byId(popup, 'accountsPage').waitFor({ state: 'visible' });

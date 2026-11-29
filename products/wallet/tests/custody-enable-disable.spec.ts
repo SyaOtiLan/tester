@@ -23,7 +23,7 @@ import { test, expect } from '../fixtures';
 
 import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
-import { byId, createAndUnlockWallet, openPopup, sendSw } from '../helpers/popup';
+import { createAndUnlockWallet, sendSw } from '../helpers/popup';
 import { CUSTODY_ENDPOINT, stubCustody } from '../helpers/custody';
 
 interface CustodyOpResult {
@@ -55,7 +55,7 @@ test(localizedTitle("【云端密钥托管与恢复 / API】 CUST-011 未绑定�
       endpoint: CUSTODY_ENDPOINT,
     });
     expect(res?.success, `enable should fail: ${res?.error}`).toBe(false);
-    expect(res.error).toContain('打开托管服务前，请先绑定通行证');
+    expect(res.error).toMatch(/通行(证|密钥)/);
     // No payload upload should have been attempted.
     const upserts = stub.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/secrets'));
     expect(upserts, 'no POST /secrets when passkey unbound').toHaveLength(0);

@@ -19,7 +19,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 
 import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
-import { byId, createAndUnlockWallet, waitForApproval, TEST_PASSWORD } from '../helpers/popup';
+import { byId, createAndUnlockWallet, switchToEthereumNetwork, waitForApproval, TEST_PASSWORD } from '../helpers/popup';
 
 const DAPP_ORIGIN = 'https://dapp.e2e.invalid/';
 
@@ -83,6 +83,7 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-017 连接后�
     await stubPublicEndpoints(ctx.context);
     await serveBlankDapp(ctx.context);
     const popup = await createAndUnlockWallet(ctx.context, ctx.extensionId);
+    await switchToEthereumNetwork(popup);
     const dapp = await openDapp(ctx.context);
 
     // Connect + record accountsChanged events on the dApp side.
@@ -105,7 +106,7 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-017 连接后�
 
     // In the popup: add a second HD account and switch to it.
     await popup.bringToFront();
-    await byId(popup, 'accountHeader').click();
+    await byId(popup, 'accountDropdownBtn').click();
     await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
     await byId(popup, 'manageAccountsBtn').click();
     await byId(popup, 'accountsPage').waitFor({ state: 'visible' });
@@ -121,7 +122,7 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-017 连接后�
         await popup.locator('#accountsPage .back-btn:visible').first().click().catch(() => {});
       }
       await byId(popup, 'walletPage').waitFor({ state: 'visible' });
-      await byId(popup, 'accountHeader').click();
+      await byId(popup, 'accountDropdownBtn').click();
       await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
       await byId(popup, 'manageAccountsBtn').click();
       await byId(popup, 'accountsPage').waitFor({ state: 'visible' });
@@ -134,7 +135,7 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-017 连接后�
       await popup.locator('#accountsPage .back-btn:visible').first().click();
     }
     await byId(popup, 'walletPage').waitFor({ state: 'visible' });
-    await byId(popup, 'accountHeader').click();
+    await byId(popup, 'accountDropdownBtn').click();
     await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
     await popup
       .locator('#accountSwitcherList .account-switcher-item:not(.active)')

@@ -24,7 +24,7 @@ import { test, expect, baseURLFor } from '../fixtures';
 
 import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
-import { waitForApproval } from '../helpers/popup';
+import { switchToEthereumNetwork, waitForApproval } from '../helpers/popup';
 
 const TEST_PASSWORD = 'E2E-password-2026';
 const TEST_WALLET_NAME = 'E2E Wallet';
@@ -59,6 +59,7 @@ async function createAndUnlockWalletInPopup(
   await popup.locator('#passwordPromptInput').fill(TEST_PASSWORD);
   await popup.locator('#passwordPromptConfirm').click();
   await popup.locator('#walletPage').waitFor({ state: 'visible', timeout: 30_000 });
+  await switchToEthereumNetwork(popup);
   return popup;
 }
 

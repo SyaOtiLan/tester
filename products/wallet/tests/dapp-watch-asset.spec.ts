@@ -17,7 +17,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 
 import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
-import { createAndUnlockWallet, waitForApproval } from '../helpers/popup';
+import { createAndUnlockWallet, switchToEthereumNetwork, waitForApproval } from '../helpers/popup';
 
 const DAPP_ORIGIN = 'https://dapp.e2e.invalid/';
 const TOKEN_ADDRESS = '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984'; // UNI
@@ -70,7 +70,8 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-013 批准 wal
   try {
     await stubPublicEndpoints(ctx.context);
     await serveBlankDapp(ctx.context);
-    await createAndUnlockWallet(ctx.context, ctx.extensionId);
+    const popup = await createAndUnlockWallet(ctx.context, ctx.extensionId);
+    await switchToEthereumNetwork(popup);
     const dapp = await openDapp(ctx.context);
 
     const requestPromise = watchAsset(dapp);
@@ -99,7 +100,8 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 WL-DAPP-013 拒绝 wal
   try {
     await stubPublicEndpoints(ctx.context);
     await serveBlankDapp(ctx.context);
-    await createAndUnlockWallet(ctx.context, ctx.extensionId);
+    const popup = await createAndUnlockWallet(ctx.context, ctx.extensionId);
+    await switchToEthereumNetwork(popup);
     const dapp = await openDapp(ctx.context);
 
     const requestPromise = watchAsset(dapp);

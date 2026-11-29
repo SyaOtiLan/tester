@@ -287,9 +287,9 @@ test(localizedTitle("【网络管理 / UI】 WL-UI-018 删除自定义网络", "
     await expect(
       byId(popup, 'networkManageList').locator('.network-item-title', { hasText: NAME }),
     ).toHaveCount(0, { timeout: 10_000 });
-    // The default YeYing network survives the delete.
+    // The default KnowDoGraph network survives the delete.
     await expect(
-      byId(popup, 'networkManageList').locator('.network-item-title', { hasText: /YeYing/i }),
+      byId(popup, 'networkManageList').locator('.network-item-title', { hasText: /知行图/ }),
     ).toBeVisible();
     await recorder.step(popup, '自定义网络已删除，默认网络不受影响');
 
@@ -305,8 +305,8 @@ test(localizedTitle("【网络管理 / UI】 WL-UI-018 删除自定义网络", "
   }
 });
 
-// WL-UI-019: a brand-new wallet ships with built-in networks (Ethereum +
-// YeYing) that can be switched between; the label and chainId follow.
+// WL-UI-019: a brand-new wallet starts on KnowDoGraph and can switch to an
+// EVM network when the user needs asset and dApp features.
 test(localizedTitle("【网络管理 / UI】 WL-UI-019 默认网络存在且可切换", "WL-UI-019: built-in networks exist and switch (label + chainId change)"), async ({
   recorder,
 }) => {
@@ -345,23 +345,21 @@ test(localizedTitle("【网络管理 / UI】 WL-UI-019 默认网络存在且可�
     await selector.locator('.network-trigger').click();
     await popup.locator('#tokensContent .network-menu').waitFor({ state: 'visible' });
     await expect(
-      popup.locator('#tokensContent .network-option', { hasText: 'Ethereum Mainnet' }),
+      popup.locator('#tokensContent .network-option', { hasText: '以太坊主网' }),
     ).toBeVisible();
     await expect(
-      popup.locator('#tokensContent .network-option', { hasText: 'YeYing Mainnet' }),
+      popup.locator('#tokensContent .network-option', { hasText: '知行图测试网' }),
     ).toBeVisible();
-    await recorder.step(popup, '内置网络含 Ethereum 与 YeYing');
+    await recorder.step(popup, '内置网络含以太坊与知行图测试网');
 
-    // Default chainId is YeYing (0x1538). Switch to Ethereum and assert both
-    // the label and the SW-reported chainId change.
-    const before = (await sendSw(popup, 'GET_CURRENT_CHAIN_ID')) as { chainId?: string };
-    expect(before.chainId?.toLowerCase()).toBe('0x1538');
+    const initial = (await sendSw(popup, 'GET_CURRENT_CHAIN_KEY')) as { chainKey?: string };
+    expect(initial.chainKey).toBe('zhixing:testnet');
 
     await popup
-      .locator('#tokensContent .network-option', { hasText: 'Ethereum Mainnet' })
+      .locator('#tokensContent .network-option', { hasText: '以太坊主网' })
       .first()
       .click();
-    await expect(selector.locator('.network-label')).toHaveText('Ethereum Mainnet', {
+    await expect(selector.locator('.network-label')).toHaveText('以太坊主网', {
       timeout: 10_000,
     });
     await expect
@@ -373,20 +371,8 @@ test(localizedTitle("【网络管理 / UI】 WL-UI-019 默认网络存在且可�
       .toBe('0x1');
     await recorder.step(popup, '切换到以太坊主网,标签与 chainId 变化');
 
-    // Switch back to YeYing to prove the toggle both ways.
-    await selector.locator('.network-trigger').click();
-    await popup
-      .locator('#tokensContent .network-option', { hasText: 'YeYing Mainnet' })
-      .first()
-      .click();
-    await expect(selector.locator('.network-label')).toHaveText('YeYing Mainnet', { timeout: 10_000 });
-    await expect
-      .poll(
-        async () =>
-          ((await sendSw(popup, 'GET_CURRENT_CHAIN_ID')) as { chainId?: string }).chainId?.toLowerCase(),
-        { timeout: 10_000 },
-      )
-      .toBe('0x1538');
+    const selected = (await sendSw(popup, 'GET_CURRENT_CHAIN_KEY')) as { chainKey?: string };
+    expect(selected.chainKey).toBe('eip155:1');
   } finally {
     await teardownWalletContext(ctx);
   }

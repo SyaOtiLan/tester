@@ -1,7 +1,7 @@
 /**
  * Wallet — popup: create a Tron HD wallet (secp256k1, m/44'/195'/0'/0/0)
  * via the wallet-type menu and assert the resulting account has a
- * Base58Check (`T...`) Tron mainnet address.
+ * Base58Check Tron address on the Shasta test network.
  *
  * v1 added a third "Tron HD" option next to the existing "HD Wallet"
  * and "MPC Wallet" entries on `#createWalletTypeMenu`. Picking it
@@ -36,7 +36,7 @@ import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
 import { byId, openPopup, sendSw, TEST_PASSWORD } from '../helpers/popup';
 
-test(localizedTitle("【钱包创建与初始化 / UI】 通过钱包类型菜单创建 Tron HD 钱包，登陆 #walletPage，地址为 T...", "create Tron HD wallet via wallet-type menu lands on #walletPage with a T... address"), async ({ recorder }) => {
+test(localizedTitle("【钱包创建与初始化 / UI】 通过钱包类型菜单创建 Tron HD 钱包", "create Tron HD wallet via wallet-type menu lands on #walletPage"), async ({ recorder }) => {
   const ctx = await loadWalletContext();
   try {
     await stubPublicEndpoints(ctx.context);
@@ -62,25 +62,21 @@ test(localizedTitle("【钱包创建与初始化 / UI】 通过钱包类型菜�
     expect(result.success).toBe(true);
     expect(result.account.namespace).toBe('tron');
     expect(result.account.chainKey).toBe('tron:shasta');
-    // Address matches Base58Check alphabet; Shasta prefix byte 0xa0 →
-    // does NOT start with mainnet's 'T' (would mean a wrong reference).
+    // Testnet and mainnet Tron addresses share the same Base58 address shape.
     expect(result.account.address).toMatch(/^[1-9A-HJ-NP-Za-km-z]{34,35}$/);
-    expect(result.account.address.startsWith('T')).toBe(false);
 
     // Now refresh the popup and assert the new wallet appears in the UI.
     await popup.reload();
     await byId(popup, 'walletPage').waitFor({ state: 'visible', timeout: 15_000 });
     await recorder.step(popup, 'Tron 钱包创建成功', {
-      note: '地址以非 T 开头（Shasta 前缀 0xa0）。',
+      note: '验证 Tron HD 账户及 Shasta 网络绑定。',
     });
     const displayedAddress = (await byId(popup, 'accountAddress').textContent())?.trim() ?? '';
     // Popup truncates the address with a unicode/ASCII ellipsis; mirror
     // the resilient assertion style from popup-import-tron-privatekey:
     //   - shape: Base58Check alphabet (34–35 chars) with `…` / `...` mid-string
-    //   - leading char ≠ 'T' (Shasta prefix byte 0xa0)
     //   - cross-check the *full* address via the SW message bus
     expect(displayedAddress).toMatch(/…|\.\.\./);
-    expect(displayedAddress.startsWith('T')).toBe(false);
     // The non-ellipsis characters must all be Base58Check alphabet.
     const stripped = displayedAddress.replace(/…|\.\.\./g, '');
     expect(stripped).toMatch(/^[1-9A-HJ-NP-Za-km-z]+$/);
@@ -93,7 +89,6 @@ test(localizedTitle("【钱包创建与初始化 / UI】 通过钱包类型菜�
     expect(currentAccount?.namespace).toBe('tron');
     expect(currentAccount?.chainKey).toBe('tron:shasta');
     expect(currentAccount?.address).toMatch(/^[1-9A-HJ-NP-Za-km-z]{34,35}$/);
-    expect(currentAccount?.address.startsWith('T')).toBe(false);
   } finally {
     await teardownWalletContext(ctx);
   }
@@ -118,7 +113,7 @@ test(localizedTitle("【钱包创建与初始化 / UI】 钱包类型菜单公�
     await byId(popup, 'walletPage').waitFor({ state: 'visible', timeout: 30_000 });
 
     // Navigate to the accounts page → open the ⋯ menu → 创建钱包.
-    await byId(popup, 'accountHeader').click();
+    await byId(popup, 'accountDropdownBtn').click();
     await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
     await byId(popup, 'manageAccountsBtn').click();
     await byId(popup, 'accountsPage').waitFor({ state: 'visible' });
@@ -134,7 +129,7 @@ test(localizedTitle("【钱包创建与初始化 / UI】 钱包类型菜单公�
     const labels = await byId(popup, 'createWalletTypeMenu')
       .locator('.network-option')
       .allTextContents();
-    expect(labels.map((s) => s.trim())).toEqual(expect.arrayContaining(['HD Wallet', 'Tron HD', 'MPC Wallet']));
+    expect(labels.map((s) => s.trim())).toEqual(expect.arrayContaining(['HD 钱包', '波场 HD 钱包', 'MPC 钱包']));
   } finally {
     await teardownWalletContext(ctx);
   }
