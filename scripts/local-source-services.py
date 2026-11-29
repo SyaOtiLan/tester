@@ -141,6 +141,10 @@ def configure_router_identity_callback(config: Path, router_url: str) -> str:
     return callback_url
 
 
+def should_update_node_identity_redirect(projects: list[str]) -> bool:
+    return "router" in projects
+
+
 def create_router_test_database(source_config: Path, database: str) -> None:
     dsn = yaml_scalar(source_config, "database", "sql_dsn")
     owner = urlparse(dsn).username
@@ -698,7 +702,7 @@ def start(args: argparse.Namespace) -> int:
     node_test_env = {}
     router_test_env = {}
     try:
-        if "node-api" in services and "router" in sources:
+        if "node-api" in services and should_update_node_identity_redirect(projects):
             router_config = sources["router"] / "config.yaml"
             configure_router_identity_callback(router_config, overrides["ROUTER_BASE_URL"])
 
@@ -782,7 +786,7 @@ def start(args: argparse.Namespace) -> int:
                 wait_port(restricted_url)
                 verify_router_listener(restricted_url)
                 router_test_env["ROUTER_RESTRICTED_BASE_URL"] = restricted_url
-            if name == "node-api" and "router" in sources:
+            if name == "node-api" and should_update_node_identity_redirect(projects):
                 callback_url = yaml_scalar(sources["router"] / "config.yaml", "identity", "callback_url")
                 app_id = yaml_scalar(sources["router"] / "config.yaml", "identity", "app_id")
                 node_redirect_updates.append(update_node_identity_redirect(app_id, callback_url))

@@ -249,6 +249,12 @@ class LocalSourceModeTests(unittest.TestCase):
             self.assertEqual(configured, callback)
             self.assertEqual(manager.yaml_scalar(config, "identity", "callback_url"), callback)
 
+    def test_wallet_dependency_does_not_require_router_identity_app(self):
+        manager = load_manager()
+        self.assertFalse(manager.should_update_node_identity_redirect(["wallet"]))
+        self.assertTrue(manager.should_update_node_identity_redirect(["router"]))
+        self.assertTrue(manager.should_update_node_identity_redirect(["wallet", "router"]))
+
     def test_router_private_config_points_to_the_ephemeral_database(self):
         manager = load_manager()
         with tempfile.TemporaryDirectory() as folder:
