@@ -20,7 +20,7 @@
  * .preview-textarea for text mode).
  */
 import { localizedTitle } from '../../../shared/title';
-import { test, expect, baseURLFor, envFor } from '../fixtures';
+import { test, expect, baseURLFor } from '../fixtures';
 import type { Page } from '@playwright/test';
 import { Wallet } from 'ethers';
 
@@ -38,21 +38,14 @@ async function rowMenuAction(page: Page, name: string, itemText: string) {
 async function gate() {
   test.skip(!baseURLFor('warehouse'), 'WAREHOUSE_BASE_URL not configured');
   test.skip(
-    !envFor('warehouse')['WAREHOUSE_WALLET_PRIVATE_KEY'],
-    'WAREHOUSE_WALLET_PRIVATE_KEY not configured',
-  );
-  test.skip(
     !(await frontendReachable(baseURLFor('warehouse'))),
     'warehouse frontend (5173) not reachable',
   );
 }
 async function enterFiles(page: Page, baseURL: string) {
   await page.goto(baseURL, { waitUntil: 'domcontentloaded' });
-  await seedAuthenticatedSession(page, baseURL, Wallet.createRandom().privateKey);
+  await seedAuthenticatedSession(page, baseURL, Wallet.createRandom().privateKey, true);
   await expect(page.locator('.action-cluster').first()).toBeVisible({ timeout: 15_000 });
-  // Wait for the /personal listing to load (a fresh space ships a default guide
-  // file) so the app is ready to accept uploads into the current directory.
-  await expect(page.locator('.el-table__row').first()).toBeVisible({ timeout: 15_000 });
 }
 async function cleanup(page: Page, names: string[]) {
   await page
@@ -118,8 +111,7 @@ test(localizedTitle("【文件管理 UI / UI】 WH-UI-011 文件表视图/排序
     }
     await recorder.step(page, '上传三个文件');
 
-    // The row positions of OUR three files (a new /personal also ships a
-    // default user-guide file, so we compare relative order, not absolute rows).
+    // Compare only the three files uploaded by this case.
     const orderOfOurFiles = async (): Promise<string[]> => {
       const all = await page.locator('.el-table__row .file-name .name').allInnerTexts();
       return all.filter((n) => names.includes(n));

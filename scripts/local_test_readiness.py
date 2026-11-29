@@ -47,21 +47,24 @@ def repository_status(name: str, repo: Path) -> dict:
         return {"name": name, "status": "missing", "detail": "repository directory not found"}
     if not (repo / ".git").exists() and run_git(repo, "rev-parse", "--git-dir") is None:
         return {"name": name, "status": "invalid", "detail": "not a Git checkout"}
+    remotes = (run_git(repo, "remote") or "").splitlines()
+    remote = "upstream" if "upstream" in remotes else "origin"
     remote_main = subprocess.run(
-        ["git", "-C", str(repo), "ls-remote", "origin", "refs/heads/main"],
+        ["git", "-C", str(repo), "ls-remote", remote, "refs/heads/main"],
         capture_output=True,
         text=True,
         check=False,
         timeout=20,
     )
     if remote_main.returncode != 0:
-        return {"name": name, "status": "blocked", "detail": "could not read origin/main"}
+        return {"name": name, "status": "blocked", "detail": f"could not read {remote}/main"}
     head = remote_main.stdout.split()[0] if remote_main.stdout.split() else None
     return {
         "name": name,
         "status": "ready" if head and len(head) == 40 else "blocked",
-        "origin_main": head[:12] if head else None,
-        "detail": "origin/main is fetchable; local branch and edits will be preserved" if head else "origin/main was not found",
+        "remote": remote,
+        "main_commit": head[:12] if head else None,
+        "detail": f"{remote}/main is fetchable; local branch and edits will be preserved" if head else f"{remote}/main was not found",
     }
 
 

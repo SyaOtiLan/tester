@@ -90,35 +90,20 @@ test.describe(localizedTitle("【文件分享】public share lifecycle（public 
       const body = (await create.json()) as { token: string; expiresAt?: string };
       shareToken = body.token;
       expect(body.expiresAt).toBeTruthy();
+
+      const anon = await apiContext(apiBase()!);
+      try {
+        const access = () => anon.get(`/api/v1/public/share/${shareToken}`, { maxRedirects: 0 });
+        await expect.poll(async () => (await access()).status(), { timeout: 10_000 }).toBe(410);
+        expect(await (await access()).text()).toContain('share expired');
+      } finally {
+        await anon.dispose();
+      }
     } finally {
+      if (shareToken) await revokePublicShare(apiBase()!, token, shareToken);
+      await ctx.delete(`/dav/${fileName}`);
       await ctx.dispose();
     }
-
-    // Wait for the share to expire, then access anonymously.
-    await new Promise((r) => setTimeout(r, 3000));
-
-    const anon = await apiContext(apiBase()!);
-    try {
-      const res = await anon.get(`/api/v1/public/share/${shareToken}`, { maxRedirects: 0 });
-      // NOTE: this build stores share_items.expires_at in a `TIMESTAMP` (no time
-      // zone) column. With the server running in a non-UTC zone (GMT+8 here), a
-      // time.Time round-trips with a whole-zone-offset skew, so IsExpired() stays
-      // false for hours and a 1-second share does not expire within any sane test
-      // runtime. When that happens the bare-token URL still 302-redirects; we skip
-      // cleanly rather than wait ~8h. If/when the backend stores expires_at in a
-      // timezone-aware column, this assertion runs for real.
-      test.skip(
-        res.status() === 302,
-        'backend stores share expires_at in a TIMESTAMP (no tz) column → short-TTL share does not expire within test runtime',
-      );
-      expect(res.status()).toBe(410);
-      expect(await res.text()).toContain('share expired');
-    } finally {
-      await anon.dispose();
-    }
-
-    // best-effort cleanup
-    await revokePublicShare(apiBase()!, token, shareToken).catch(() => undefined);
   });
 
   test(localizedTitle("【公开分享 / API】 WH-API-047 撤销分享后访问被拒", "WH-API-047 a revoked share is no longer accessible (404)"), async () => {

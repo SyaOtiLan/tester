@@ -615,7 +615,7 @@
 ### WH-API-046 过期分享访问返回 410 Gone
 - 优先级:P1
 - 类型:API
-- 状态:✅ 已实现 — products/warehouse/tests/share-public-lifecycle.spec.ts(运行时因后端 expires_at 无时区列缺陷降级跳过)
+- 状态:✅ 已实现 — products/warehouse/tests/share-public-lifecycle.spec.ts（验证实际返回 410）
 - 前置条件:创建一个立即/短期过期的分享
 - 步骤:
   1. 过期后 `GET /share/<shareId>`
@@ -634,11 +634,11 @@
 ### WH-API-048 从收到的资源二次分享
 - 优先级:P2
 - 类型:API
-- 状态:✅ 已实现 — products/warehouse/tests/share-user-extra.spec.ts:43(受赠钱包 received→resource/entries→create-from-resource;无可浏览文件时 skip)
-- 前置条件:当前用户收到过他人资源
+- 状态:✅ 已实现 — products/warehouse/tests/share-user-extra.spec.ts
+- 前置条件:由所有者创建本轮文件并定向分享给独立钱包
 - 步骤:
   1. `POST /api/v1/public/share/create-from-resource` 指定 resourceId + relativePath
-- 预期结果:基于收到资源创建新分享成功
+- 预期结果:受赠方创建公开分享，匿名读取返回原始文件内容
 
 ### WH-API-078 匿名浏览和下载公开目录分享
 - 优先级:P0

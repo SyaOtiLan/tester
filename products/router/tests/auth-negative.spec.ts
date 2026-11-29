@@ -254,36 +254,27 @@ test(localizedTitle("【兼容钱包消息签名鉴权 / API】 EIP-55：地址�
 
 // RT-API-015 (P2) — the auth endpoints are wrapped by CriticalRateLimit.
 //
-// DEGRADED SKIP when the limiter is inactive on this deployment. Per the router
-// source, `/common/auth/challenge` is wrapped by CriticalRateLimit (20 requests
-// / 20 min per client IP, in-memory fallback when Redis is off), BUT
-// `rateLimitFactory` short-circuits to a no-op when `DebugEnabled` (typical for
-// a local dev build) or the threshold is 0. Probed live: 500 rapid challenge
-// calls all returned 200 → the limiter is a no-op here. The limit is per-IP,
-// so this test uses a fresh TEST-NET address through X-Forwarded-For. That keeps
-// a real limiter assertion from blocking later tests that use the runner's IP.
+// The source runner exposes a dedicated instance with rate limiting enabled.
+// Older deployments can run in debug mode, where the limiter is disabled.
 test(localizedTitle("【兼容钱包消息签名鉴权 / API】 RT-API-015 auth 端点受 CriticalRateLimit 限流", "auth endpoints are protected by CriticalRateLimit (RT-API-015)"), async () => {
   skipIfNoService();
-  const baseURL = baseURLFor('router')!;
+  const restrictedURL = process.env.ROUTER_RESTRICTED_BASE_URL;
+  const baseURL = restrictedURL || baseURLFor('router')!;
   const testIp = `198.51.100.${1 + (randomBytes(1).readUInt8(0) % 254)}`;
   const ctx = await apiContext(baseURL, { 'X-Forwarded-For': testIp });
   try {
     const addr = '0x' + '3'.repeat(40);
-    // 30 > the 20/20min CriticalRateLimit threshold: enough to trip an active
-    // limiter, small enough not to wildly overshoot.
-    const statuses = await Promise.all(
-      Array.from({ length: 30 }, () =>
-        ctx.post(CHALLENGE, { data: { address: addr } }).then(r => r.status()),
-      ),
-    );
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const response = await ctx.post(CHALLENGE, { data: { address: addr } });
+      statuses.push(response.status());
+    }
     const limited = statuses.filter(s => s === 429).length;
     test.skip(
-      limited === 0,
-      `CriticalRateLimit is a no-op on this deployment: ${statuses.length} rapid /auth/challenge ` +
-        'calls (past the 20/20min threshold) were all accepted — the limiter is short-circuited ' +
-        '(DebugEnabled or threshold 0), so the throttle branch is unreachable',
+      !restrictedURL && limited === 0,
+      'No 429 was observed on this deployment. Check whether the limiter is disabled.',
     );
-    // If the limiter fired, it must return the 429 rate-limit status.
+    expect(statuses).toContain(200);
     expect(limited).toBeGreaterThan(0);
   } finally {
     await ctx.dispose();

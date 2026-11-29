@@ -20,7 +20,7 @@
  * → UploadTaskListView .task-item / .el-progress).
  */
 import { localizedTitle } from '../../../shared/title';
-import { test, expect, baseURLFor, envFor } from '../fixtures';
+import { test, expect, baseURLFor } from '../fixtures';
 import type { Page } from '@playwright/test';
 import { Wallet } from 'ethers';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -41,10 +41,6 @@ async function rowMenuAction(page: Page, name: string, itemText: string) {
 
 async function gate() {
   test.skip(!baseURLFor('warehouse'), 'WAREHOUSE_BASE_URL not configured');
-  test.skip(
-    !envFor('warehouse')['WAREHOUSE_WALLET_PRIVATE_KEY'],
-    'WAREHOUSE_WALLET_PRIVATE_KEY not configured',
-  );
   const reachable = await frontendReachable(baseURLFor('warehouse'));
   test.skip(!reachable, 'warehouse frontend (5173) not reachable');
 }
@@ -63,11 +59,8 @@ test(localizedTitle("【文件管理 UI / UI】 WH-UI-009 上传大文件显示�
   const bytes = 66 * 1024 * 1024;
 
   await page.goto(baseURL!, { waitUntil: 'domcontentloaded' });
-  await seedAuthenticatedSession(page, baseURL!, Wallet.createRandom().privateKey);
+  await seedAuthenticatedSession(page, baseURL!, Wallet.createRandom().privateKey, true);
   await expect(page.locator('.action-cluster').first()).toBeVisible({ timeout: 15_000 });
-  // Wait for the /personal listing to load (a fresh space ships a default guide
-  // file) so the app is ready to accept an upload into the current directory.
-  await expect(page.locator('.el-table__row').first()).toBeVisible({ timeout: 15_000 });
   await recorder.step(page, '进入个人资产文件视图');
 
   // Playwright caps in-memory upload buffers at 50 MiB, so the large file must
@@ -119,11 +112,8 @@ test(localizedTitle("【文件管理 UI / UI】 WH-UI-012 重命名文件/文件
   const renamed = `e2e-rename-dst-${ts}.txt`;
 
   await page.goto(baseURL!, { waitUntil: 'domcontentloaded' });
-  await seedAuthenticatedSession(page, baseURL!, Wallet.createRandom().privateKey);
+  await seedAuthenticatedSession(page, baseURL!, Wallet.createRandom().privateKey, true);
   await expect(page.locator('.action-cluster').first()).toBeVisible({ timeout: 15_000 });
-  // Wait for the /personal listing to load (a fresh space ships a default guide
-  // file) so the app is ready to accept an upload into the current directory.
-  await expect(page.locator('.el-table__row').first()).toBeVisible({ timeout: 15_000 });
 
   try {
     // seed a file to rename

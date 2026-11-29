@@ -1,6 +1,6 @@
 # 本地源码测试模式
 
-本模式以社区产品仓库 `origin/main` 的精确 commit 为被测服务，在 GPU 测试机上创建受管理的 detached worktree、启动产品服务、运行 Playwright，然后回收本轮启动的进程。它用于验证产品源码之间的真实集成；Tester 本身仍由已部署制品提供。
+本模式以社区产品仓库 `upstream/main` 的精确 commit 为被测服务。若 checkout 没有 `upstream` remote，则回退到 `origin/main`。启动器在 GPU 测试机上创建受管理的 detached worktree、启动产品服务、运行 Playwright，然后回收本轮启动的进程。它用于验证产品源码之间的真实集成；Tester 本身仍由已部署制品提供。
 
 本模式与制品模式的结果必须分别标记。制品模式连接既有服务，不会自动启动产品；本地源码模式启动依赖闭包，但需要共享 middleware 和产品运行配置预先就绪。
 
@@ -11,7 +11,7 @@
 title 本地源码 E2E 生命周期
 actor "Tester runner" as T
 folder "/root/code 产品 checkout" as C
-folder "detached worktree @ origin/main SHA" as W
+folder "detached worktree @ community main SHA" as W
 database "共享 middleware" as M
 component "Node API / Web" as N
 component "Router API / Web" as R
@@ -35,9 +35,9 @@ T -> M : 删除 Router 临时 DB / 恢复本地回调配置
 
 运行器会先 fetch 每个依赖仓库，再只在私有运行目录创建 detached worktree；不会切换或清理 `/root/code` 原工作树。启动期间的运行端口、环境覆盖、日志和 source commit manifest 保存在 `TESTER_LOCAL_RUNTIME_DIR`。测试结束后自动停止本轮产品服务。
 
-Router 使用命名形如 `tester_router_e2e_<随机后缀>` 的独立 PostgreSQL 数据库，退出时删除，不连接 Router 正式业务库。Node 身份场景使用现有本地 Node 测试库和已配置应用：启动时将该应用的 redirect URI 临时改成隔离 Router 回调地址，停止时恢复原值。若进程被 `SIGKILL` 或主机掉电打断，自动清理可能来不及完成；先检查私有运行状态文件，再用 `local-source-services.py stop` 清理，不要盲目删除数据库或改回调。
+Router 使用命名形如 `tester_router_e2e_<随机后缀>` 的独立 PostgreSQL 数据库，Warehouse 使用 `tester_warehouse_e2e_<随机后缀>`，退出时删除，不连接产品业务库。每个需要 Node API 的源码运行批次也创建独立 Node 数据库和临时 vault，Node API 自动执行迁移。Router 运行会在该 Node 数据库中创建最小 identity client fixture，并把 callback 指向本轮隔离 Router API。结束时停止服务、删除 fixture 和临时数据库，不写入共享 Node 测试库。Warehouse 在 worktree 的 `data/<批次数据库名>` 存放文件。Web 的 `/api` 和 `/dav` 由 Vite 同源代理到批次后端，S3 凭证使用批次密钥加密。运行 Warehouse 套件的主机需提供支持 bcrypt 的 `htpasswd`。启动器在私有后端配置中授权本轮随机地址，并在迁移后创建对应的口令账号。普通用户和分享接收方用独立钱包登录。若进程被 `SIGKILL` 或主机掉电打断，自动清理可能来不及完成；先检查私有运行状态文件，再用 `local-source-services.py stop` 清理。
 
-单独运行 Node 时，启动器会在本地 PostgreSQL 中创建 `tester_node_e2e_<随机后缀>` 数据库，由 Node 启动时执行迁移。每批生成一份临时加密 vault 和管理员钱包，供测试创建、审批和下线独立应用。断连用例只拒绝该临时库的连接，在同一实例中检查存活、就绪和恢复。批次退出会删除临时库和凭证。全量及跨项目批次继续使用本地 Node 联调库，以复用依赖方登记的应用。需要验收四个隔离用例时单独运行 Node。
+单独运行 Node 时，启动器会在本地 PostgreSQL 中创建 `tester_node_e2e_<随机后缀>` 数据库，由 Node 启动时执行迁移。每批生成一份临时加密 vault 和管理员钱包，供测试创建、审批和下线独立应用。断连用例只拒绝该临时库的连接，在同一实例中检查存活、就绪和恢复。批次退出会删除临时库和凭证。包含 Node API 的全量及跨项目批次也使用临时数据库。Router 用例在该库登记本轮回调。
 
 Node API 与 Web 分别使用不同的回环端口。Node Web 和 WebAuthn 配置使用同一个 `localhost` 源。若历史配置将两者设为同一地址，启动器会保留 Node API 端口，并按开发默认端口和 offset 计算 Node Web 端口。Router 测试使用运行器生成的本地 API 地址。
 
@@ -45,10 +45,10 @@ Book 源码批次会为 `reader/` 安装依赖，并校验 VitePress 生成的�
 
 ## 前置条件
 
-- `/root/code` 下的产品仓库是可 fetch 的 Git checkout，且 `origin/main` 可访问。
+- `/root/code` 下的产品仓库是可 fetch 的 Git checkout，且社区 `main` remote 可访问（优先 `upstream`，没有时使用 `origin`）。
 - PostgreSQL、Redis、MySQL、Mailpit 等项目依赖 middleware 已按依赖图启动，账号、数据库和 migration 完成。
 - `/opt/deploy/tester/.env.local` 等私有配置有效且权限受限。
-- Node `run/secrets.enc.json` 与解密口令、Router 配置和 Node 身份应用已准备好。
+- Node `run/secrets.enc.json` 与解密口令、Router 配置已准备好。Node identity client 由源码启动器写入每批隔离数据库，不依赖预先创建的共享 Node 测试库。
 - 被测浏览器依赖已装好，Node/npm、Go、Python/uv、Maven 和系统浏览器隔离依赖可用。
 - 用 `local_test_readiness.py` 检查选定项目。一个项目预检通过不代表所有项目的依赖都齐备。
 

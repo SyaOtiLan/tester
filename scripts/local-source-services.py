@@ -2,14 +2,15 @@
 """Run selected community services directly from source checkouts.
 
 The manager never starts or resets middleware. It requires middleware to be
-ready, materializes clean detached worktrees at each repository's origin/main,
-starts product processes from those worktrees, and records exactly what it
-started so the test runner can stop them afterwards.
+ready, materializes clean detached worktrees at each repository's community
+main, starts product processes from those worktrees, and records exactly what
+it started so the test runner can stop them afterwards.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -145,6 +146,10 @@ def should_update_node_identity_redirect(projects: list[str]) -> bool:
     return "router" in projects
 
 
+def should_create_node_fixture(services: list[str]) -> bool:
+    return "node-api" in services
+
+
 def create_router_test_database(source_config: Path, database: str) -> None:
     dsn = yaml_scalar(source_config, "database", "sql_dsn")
     owner = urlparse(dsn).username
@@ -173,6 +178,43 @@ def drop_router_test_database(database: str) -> None:
         check=False,
         timeout=30,
     )
+
+
+def create_warehouse_test_database(source_config: Path, database: str) -> None:
+    if not re.fullmatch(r"tester_warehouse_e2e_[a-f0-9]{8}", database):
+        raise RuntimeError("invalid isolated Warehouse database name")
+    host = yaml_scalar(source_config, "database", "host")
+    port = yaml_scalar(source_config, "database", "port")
+    owner = yaml_scalar(source_config, "database", "username")
+    if host not in LOOPBACK_HOSTS or port != "5432" or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", owner):
+        raise RuntimeError("Warehouse local-source mode requires a loopback PostgreSQL database and a safe owner role")
+    sql = f'CREATE DATABASE "{database}" OWNER "{owner}"'
+    result = subprocess.run(
+        ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -c "$1"', "sh", sql],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if result.returncode:
+        raise RuntimeError("could not create isolated Warehouse E2E database; check PostgreSQL owner role and permissions")
+
+
+def drop_warehouse_test_database(database: str, worktree: Path | None = None) -> None:
+    if not re.fullmatch(r"tester_warehouse_e2e_[a-f0-9]{8}", database):
+        return
+    sql = f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)'
+    subprocess.run(
+        ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -c "$1"', "sh", sql],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=30,
+    )
+    if worktree is not None:
+        data_dir = worktree / "data" / database
+        if data_dir.exists():
+            shutil.rmtree(data_dir)
 
 
 def node_test_database(database: str, sql: str) -> None:
@@ -238,24 +280,108 @@ def sql_quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def update_node_identity_redirect(app_id: str, callback_url: str) -> dict[str, str]:
-    """Temporarily register the isolated Router callback in the local Node DB."""
+def seed_warehouse_fixture_user(source_config: Path, database: str, username: str, password: str, wallet: str) -> None:
+    """Create the password/basic-auth identity after Warehouse migrations run."""
+    if not re.fullmatch(r"tester_warehouse_e2e_[a-f0-9]{8}", database):
+        raise RuntimeError("invalid isolated Warehouse database name")
+    hash_result = subprocess.run(
+        ["htpasswd", "-niBC", "10", ""],
+        input=password + "\n",
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if hash_result.returncode != 0 or ":" not in hash_result.stdout:
+        raise RuntimeError("could not generate the disposable Warehouse password hash")
+    password_hash = hash_result.stdout.split(":", 1)[1].strip()
+    if not password_hash.startswith("$2"):
+        raise RuntimeError("htpasswd did not return a bcrypt password hash")
+    host = yaml_scalar(source_config, "database", "host")
+    port = yaml_scalar(source_config, "database", "port")
+    owner = yaml_scalar(source_config, "database", "username")
+    if host not in LOOPBACK_HOSTS or port != "5432" or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", owner):
+        raise RuntimeError("Warehouse fixture requires a loopback PostgreSQL database and safe owner role")
+    sql = (
+        "INSERT INTO users "
+        "(id, username, password, identity_did, wallet_address, email, directory, permissions, quota, used_space, created_at, updated_at) "
+        f"VALUES ({sql_quote('tester-warehouse-e2e-user')}, {sql_quote(username)}, {sql_quote('{bcrypt}' + password_hash)}, "
+        f"NULL, {sql_quote(wallet)}, NULL, {sql_quote(username)}, 'CRUD', 0, 0, NOW(), NOW()) "
+        "ON CONFLICT (username) DO NOTHING"
+    )
+    result = subprocess.run(
+        ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1 -c "$2"', "sh", database, sql],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if result.returncode:
+        raise RuntimeError("could not seed the disposable Warehouse E2E user")
+
+
+def router_identity_application_insert_sql(app_id: str, callback_url: str) -> str:
+    """Build a minimal identity client row for the disposable Node test database."""
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", app_id):
         raise RuntimeError("Node identity app id is not a UUID")
     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{2,5}/api/v1/public/oauth/identity/callback", callback_url):
         raise RuntimeError("local Router identity callback must target loopback")
-    database = os.environ.get("TESTER_LOCAL_NODE_DATABASE", "node_local_test")
-    if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", database):
+    columns = (
+        "uid, did, version, owner, owner_name, network, address, name, description, code, "
+        "location, service_codes, redirect_uris, ucan_audience, ucan_capabilities, avatar, "
+        "created_at, updated_at, signature, code_package_path, status, is_online"
+    )
+    values = (
+        sql_quote(app_id),
+        sql_quote("did:yeying:tester:router-e2e"),
+        "1",
+        sql_quote("0x0000000000000000000000000000000000000001"),
+        sql_quote("Tester Router E2E"),
+        sql_quote("local-e2e"),
+        sql_quote("0x0000000000000000000000000000000000000001"),
+        sql_quote("Tester Router E2E"),
+        sql_quote("Ephemeral identity client for local Router E2E"),
+        sql_quote("tester-router-e2e"),
+        sql_quote(""),
+        sql_quote("[]"),
+        sql_quote(callback_url),
+        sql_quote(""),
+        sql_quote(""),
+        sql_quote(""),
+        sql_quote(""),
+        sql_quote(""),
+        sql_quote(""),
+        sql_quote(""),
+        sql_quote("BUSINESS_STATUS_ONLINE"),
+        "true",
+    )
+    return f"INSERT INTO node.applications ({columns}) VALUES ({', '.join(values)})"
+
+
+def update_node_identity_redirect(app_id: str, callback_url: str, database: str) -> dict[str, str | bool]:
+    """Register the isolated Router callback in the disposable Node database."""
+    if not re.fullmatch(r"tester_node_e2e_[a-f0-9]{16}", database or ""):
         raise RuntimeError("invalid local Node database name")
     where = f"uid = {sql_quote(app_id)}"
-    query = f"SELECT COALESCE(redirect_uris, '') FROM node.applications WHERE {where}"
+    query = f"SELECT 'present' || E'\\t' || COALESCE(redirect_uris, '') FROM node.applications WHERE {where}"
     result = subprocess.run(
         ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$1" -At -v ON_ERROR_STOP=1 -c "$2"', "sh", database, query],
         capture_output=True, text=True, check=False, timeout=30,
     )
-    if result.returncode or not result.stdout.strip():
-        raise RuntimeError("configured Node identity application is missing from the local database")
-    previous = result.stdout.rstrip("\n")
+    if result.returncode:
+        raise RuntimeError("could not inspect the Node identity application in the local database")
+    if not result.stdout.strip():
+        insert = router_identity_application_insert_sql(app_id, callback_url)
+        result = subprocess.run(
+            ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1 -c "$2"', "sh", database, insert],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if result.returncode:
+            raise RuntimeError("could not seed the ephemeral Node identity application for Router E2E")
+        return {"database": database, "app_id": app_id, "previous": "", "callback": callback_url, "created": True}
+    marker, previous = result.stdout.rstrip("\n").split("\t", 1)
+    if marker != "present":
+        raise RuntimeError("could not read the Node identity application's redirect URI")
     update = f"UPDATE node.applications SET redirect_uris = {sql_quote(callback_url)} WHERE {where}"
     result = subprocess.run(
         ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1 -c "$2"', "sh", database, update],
@@ -263,16 +389,19 @@ def update_node_identity_redirect(app_id: str, callback_url: str) -> dict[str, s
     )
     if result.returncode:
         raise RuntimeError("could not register the isolated Router identity callback")
-    return {"database": database, "app_id": app_id, "previous": previous, "callback": callback_url}
+    return {"database": database, "app_id": app_id, "previous": previous, "callback": callback_url, "created": False}
 
 
-def restore_node_identity_redirect(update: dict[str, str]) -> None:
+def restore_node_identity_redirect(update: dict[str, str | bool]) -> None:
     database = update.get("database", "")
     app_id = update.get("app_id", "")
     previous = update.get("previous", "")
     if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", database) or not re.fullmatch(r"[0-9a-fA-F-]{36}", app_id):
         return
-    query = f"UPDATE node.applications SET redirect_uris = {sql_quote(previous)} WHERE uid = {sql_quote(app_id)}"
+    if update.get("created"):
+        query = f"DELETE FROM node.applications WHERE uid = {sql_quote(app_id)}"
+    else:
+        query = f"UPDATE node.applications SET redirect_uris = {sql_quote(str(previous))} WHERE uid = {sql_quote(app_id)}"
     subprocess.run(
         ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1 -c "$2"', "sh", database, query],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=30,
@@ -307,8 +436,19 @@ def git(repo: Path, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def main_remote(repo: Path) -> str:
+    remotes = (git(repo, "remote") or "").splitlines()
+    return "upstream" if "upstream" in remotes else "origin"
+
+
+def fetch_main_commit(repo: Path) -> str | None:
+    remote = main_remote(repo)
+    subprocess.run(["git", "-C", str(repo), "fetch", "--no-tags", remote, "main"], check=True)
+    return git(repo, "rev-parse", "FETCH_HEAD")
+
+
 def source_checkout(project: str, source_root: Path, worktree_root: Path, sha: str, ports: dict[str, int], database_names: dict[str, str]) -> Path:
-    """Materialize one already-resolved origin/main commit in a managed worktree."""
+    """Materialize one already-resolved community-main commit in a managed worktree."""
     original = source_root / project
     if not original.is_dir() or git(original, "rev-parse", "--git-dir") is None:
         raise RuntimeError(f"source Git checkout is missing: {original}")
@@ -404,11 +544,14 @@ def overlay_runtime_configuration(project: str, original: Path, worktree: Path, 
         private_yaml_copy(original / "config.yaml", worktree / "config.yaml", updates)
         replace_loopback_ports(worktree / "config.yaml", worktree / "config.yaml", ports)
     if project == "warehouse" and (original / "config.yaml").is_file():
-        private_yaml_copy(original / "config.yaml", worktree / "config.yaml", {
+        updates = {
             "server": {"address": "127.0.0.1", "port": ports["WAREHOUSE_WEBDAV_URL"]},
             "s3": {"address": "127.0.0.1", "port": ports["WAREHOUSE_ADMIN_URL"]},
-            "webdav": {"directory": str(worktree / "data")},
-        })
+            "webdav": {"directory": str(worktree / "data" / database_names.get("warehouse", ""))},
+        }
+        if database_names.get("warehouse"):
+            updates["database"] = {"host": "127.0.0.1", "port": 5432, "database": database_names["warehouse"]}
+        private_yaml_copy(original / "config.yaml", worktree / "config.yaml", updates)
     if project in {"chat", "project", "knowledge"} and (worktree / ".env").is_file():
         replace_loopback_ports(worktree / ".env", worktree / ".env", ports)
     if project in {"node", "router", "warehouse", "social"}:
@@ -468,7 +611,7 @@ def configure_maven_mirror(runtime: Path, env: dict[str, str]) -> None:
     env.setdefault("MAVEN_ARGS", f"--settings {settings}")
 
 
-def command_for(name: str, sources: dict[str, Path], ports: dict[str, int]) -> tuple[Path, list[str], dict[str, str]] | None:
+def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], warehouse_s3_master_key: str | None = None) -> tuple[Path, list[str], dict[str, str]] | None:
     repo = lambda project: sources[project]
     if name == "node-api":
         return repo("node"), ["scripts/starter.sh", "start"], {"APP_PORT": str(ports["NODE_API_URL"]), "RUN_DIR": str(repo("node") / "run"), "LOG_DIR": str(repo("node") / "logs")}
@@ -483,14 +626,20 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int]) -> t
     if name == "router-web":
         return repo("router") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["ROUTER_WEB_URL"])], {"VITE_SERVER": f"http://127.0.0.1:{ports['ROUTER_BASE_URL']}"}
     if name in {"warehouse-api", "warehouse-webdav", "warehouse-admin"}:
-        # Local-source fixtures do not need the S3 listener, and inheriting a
-        # deployed warehouse config may enable it without its environment-only
-        # credential master key. Keep S3 disabled for the isolated test service.
+        # S3 credentials and SigV4 cases exercise the product's local S3
+        # endpoint. Give this disposable service an ephemeral encryption key.
+        try:
+            decoded_key = base64.b64decode(warehouse_s3_master_key or "", validate=True)
+        except ValueError:
+            decoded_key = b""
+        if len(decoded_key) != 32:
+            raise RuntimeError("Warehouse local-source mode requires an ephemeral 32-byte S3 credential key")
         return repo("warehouse"), ["bin/warehouse", "--config", str(repo("warehouse") / "config.yaml")], {
-            "WAREHOUSE_S3_ENABLED": "false",
+            "WAREHOUSE_S3_ENABLED": "true",
+            "WAREHOUSE_S3_CREDENTIAL_MASTER_KEY": warehouse_s3_master_key,
         }
     if name == "warehouse-web":
-        return repo("warehouse") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["WAREHOUSE_BASE_URL"])], {"VITE_API_BASE": f"http://127.0.0.1:{ports['WAREHOUSE_WEBDAV_URL']}"}
+        return repo("warehouse") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["WAREHOUSE_BASE_URL"])], {"VITE_API_BASE": ""}
     if name == "chat-web":
         return repo("chat"), ["npm", "run", "dev", "--", "--hostname", "127.0.0.1", "--port", str(ports["CHAT_BASE_URL"])], {}
     if name in {"social-platform", "social-server", "social-rtc", "social-identity"}:
@@ -641,7 +790,13 @@ def start(args: argparse.Namespace) -> int:
     base = read_env(args.env_file)
     ports = local_service_ports(base)
     services = list(dict.fromkeys(service for name in projects for service in config["projects"][name]["services"]))
-    database_names = {"router": f"tester_router_e2e_{secrets.token_hex(4)}"} if "router-api" in services else {}
+    database_names = {}
+    if "warehouse-webdav" in services and "warehouse-api" not in services:
+        services.append("warehouse-api")
+    if "router-api" in services:
+        database_names["router"] = f"tester_router_e2e_{secrets.token_hex(4)}"
+    if "warehouse-api" in services:
+        database_names["warehouse"] = f"tester_warehouse_e2e_{secrets.token_hex(4)}"
     source_root = args.source_root
     worktree_root = args.runtime / "worktrees"
     source_projects = sorted({repo for name in projects for repo in config["projects"][name]["repositories"]})
@@ -655,10 +810,9 @@ def start(args: argparse.Namespace) -> int:
     fetched: dict[str, str] = {}
     for project in source_projects:
         original = source_root / project
-        subprocess.run(["git", "-C", str(original), "fetch", "--no-tags", "origin", "main"], check=True)
-        sha = git(original, "rev-parse", "FETCH_HEAD")
+        sha = fetch_main_commit(original)
         if not sha or len(sha) != 40:
-            raise RuntimeError(f"could not resolve origin/main for {project}")
+            raise RuntimeError(f"could not resolve community main for {project}")
         fetched[project] = sha
     for project in source_projects:
         sources[project] = source_checkout(project, source_root, worktree_root, fetched[project], ports, database_names)
@@ -668,6 +822,13 @@ def start(args: argparse.Namespace) -> int:
     if "node-web" in services:
         overrides["NODE_BASE_URL"] = node_web_origin(ports["NODE_BASE_URL"])
     overrides["TEST_ENV"] = "local"
+    warehouse_fixture = None
+    warehouse_test_env = {}
+    if "warehouse" in projects:
+        warehouse_fixture = ("tester-warehouse-e2e", secrets.token_urlsafe(24), "0x" + secrets.token_hex(20))
+        warehouse_test_env = {
+            "WAREHOUSE_USER": warehouse_fixture[0], "WAREHOUSE_PASS": warehouse_fixture[1], "WAREHOUSE_AUTH_TOKEN": "",
+        }
     if "book" in sources:
         overrides["BOOK_REPO_PATH"] = str(sources["book"])
     if "marketplace" in sources:
@@ -713,20 +874,22 @@ def start(args: argparse.Namespace) -> int:
     for project, repo in sources.items():
         prepare_dependencies(project, repo, services, args.runtime, env, logs)
     local_databases: list[dict[str, str]] = []
-    node_redirect_updates: list[dict[str, str]] = []
+    node_redirect_updates: list[dict[str, str | bool]] = []
     node_config = None
+    node_database = None
+    warehouse_s3_master_key = base64.b64encode(secrets.token_bytes(32)).decode("ascii") if "warehouse-api" in services else None
     node_test_env = {}
     router_test_env = {}
     try:
+        if should_create_node_fixture(services):
+            node_database = f"tester_node_e2e_{secrets.token_hex(8)}"
+            node_config, admin_key = start_node_fixture(sources["node"], source_root / "node", args.runtime, node_database)
+            local_databases.append({"engine": "node-postgres", "name": node_database})
+            node_test_env = {"NODE_TEST_DATABASE": node_database, "NODE_TEST_ADMIN_PRIVATE_KEY": admin_key}
+
         if "node-api" in services and should_update_node_identity_redirect(projects):
             router_config = sources["router"] / "config.yaml"
             configure_router_identity_callback(router_config, overrides["ROUTER_BASE_URL"])
-
-        if projects == ["node"]:
-            database = f"tester_node_e2e_{secrets.token_hex(8)}"
-            node_config, admin_key = start_node_fixture(sources["node"], source_root / "node", args.runtime, database)
-            local_databases.append({"engine": "node-postgres", "name": database})
-            node_test_env = {"NODE_TEST_DATABASE": database, "NODE_TEST_ADMIN_PRIVATE_KEY": admin_key}
         if database_names.get("router"):
             create_router_test_database(sources["router"] / "config.yaml", database_names["router"])
             local_databases.append({"engine": "postgres", "name": database_names["router"]})
@@ -744,6 +907,10 @@ def start(args: argparse.Namespace) -> int:
                 })
                 router_test_env["ROUTER_LOCAL_TOPUP_CALLBACK_TOKEN"] = callback_token
 
+        if database_names.get("warehouse"):
+            create_warehouse_test_database(source_root / "warehouse" / "config.yaml", database_names["warehouse"])
+            local_databases.append({"engine": "warehouse-postgres", "name": database_names["warehouse"], "worktree": str(sources["warehouse"])})
+
         for name in services:
             if name in middleware_names:
                 continue
@@ -752,10 +919,12 @@ def start(args: argparse.Namespace) -> int:
                 continue
             if name in {"warehouse-webdav", "warehouse-admin"} and "warehouse" in started_groups:
                 continue
-            info = command_for(name, sources, ports)
+            info = command_for(name, sources, ports, warehouse_s3_master_key)
             if info is None:
                 raise RuntimeError(f"no local-source adapter for {name}")
             cwd, command, extra_env = info
+            if name == "warehouse-api" and warehouse_fixture:
+                extra_env["WEBDAV_ADMIN_ADDRESSES"] = warehouse_fixture[2]
             if name == "node-api" and node_config:
                 extra_env["APP_CONFIG_PATH"] = str(node_config)
             if not cwd.is_dir():
@@ -775,6 +944,14 @@ def start(args: argparse.Namespace) -> int:
             started_groups.add(group)
             if url_key:
                 wait_port(overrides[url_key])
+            if name == "warehouse-api" and warehouse_fixture and database_names.get("warehouse"):
+                seed_warehouse_fixture_user(
+                    source_root / "warehouse" / "config.yaml",
+                    database_names["warehouse"],
+                    warehouse_fixture[0],
+                    warehouse_fixture[1],
+                    warehouse_fixture[2],
+                )
             if name == "router-api":
                 verify_router_listener(overrides[url_key])
             if name == "router-api" and router_test_env:
@@ -789,7 +966,10 @@ def start(args: argparse.Namespace) -> int:
                 private_yaml_copy(router_config, restricted_config, {
                     "server": {"port": restricted_port},
                     "auth": {"auto_register_enabled": False},
-                    "feature": {"disable_openai_compat": True},
+                    "feature": {"disable_openai_compat": True, "debug": False},
+                    "redis": {"conn_string": ""},
+                    "cache": {"type": "local"},
+                    "rate_limit": {"critical_rate_limit_duration_seconds": 30},
                     "database": {"sql_dsn": dsn_with_database(yaml_scalar(router_config, "database", "sql_dsn"), restricted_db)},
                 })
                 restricted_command = ["build/router", "--config", str(restricted_config), "--port", str(restricted_port)]
@@ -805,7 +985,7 @@ def start(args: argparse.Namespace) -> int:
             if name == "node-api" and should_update_node_identity_redirect(projects):
                 callback_url = yaml_scalar(sources["router"] / "config.yaml", "identity", "callback_url")
                 app_id = yaml_scalar(sources["router"] / "config.yaml", "identity", "app_id")
-                node_redirect_updates.append(update_node_identity_redirect(app_id, callback_url))
+                node_redirect_updates.append(update_node_identity_redirect(app_id, callback_url, node_database))
         for name in services:
             if name in middleware_names:
                 continue
@@ -823,13 +1003,15 @@ def start(args: argparse.Namespace) -> int:
     except Exception:
         for item in reversed(started):
             stop_item(item)
+        for update in reversed(node_redirect_updates):
+            restore_node_identity_redirect(update)
         for database in reversed(local_databases):
             if database["engine"] == "postgres":
                 drop_router_test_database(database["name"])
             elif database["engine"] == "node-postgres":
                 stop_node_fixture(args.runtime, database["name"])
-        for update in reversed(node_redirect_updates):
-            restore_node_identity_redirect(update)
+            elif database["engine"] == "warehouse-postgres":
+                drop_warehouse_test_database(database["name"], sources["warehouse"])
         raise
     args.state.write_text(json.dumps({"started": started, "env": overrides, "projects": projects, "local_databases": local_databases, "node_redirect_updates": node_redirect_updates}, indent=2) + "\n", encoding="utf-8")
     source_commits = {project: sha for project, sha in shas.items()}
@@ -844,7 +1026,7 @@ def start(args: argparse.Namespace) -> int:
     }
     args.manifest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     args.manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    exports = {**overrides, **node_test_env, **router_test_env, "TESTER_LOCAL_SOURCE_MANIFEST": str(args.manifest)}
+    exports = {**overrides, **node_test_env, **router_test_env, **warehouse_test_env, "TESTER_LOCAL_SOURCE_MANIFEST": str(args.manifest)}
     args.env_output.write_text("".join(f"export {key}={shlex.quote(value)}\n" for key, value in exports.items()), encoding="utf-8")
     args.env_output.chmod(0o600)
     print(f"Started {len(started)} local source services for {', '.join(projects)}")
@@ -864,6 +1046,8 @@ def stop(args: argparse.Namespace) -> int:
             drop_router_test_database(database.get("name", ""))
         elif database.get("engine") == "node-postgres":
             stop_node_fixture(args.runtime, database.get("name", ""))
+        elif database.get("engine") == "warehouse-postgres":
+            drop_warehouse_test_database(database.get("name", ""), Path(database["worktree"]) if database.get("worktree") else None)
     args.state.unlink(missing_ok=True)
     args.env_output.unlink(missing_ok=True)
     return 0
