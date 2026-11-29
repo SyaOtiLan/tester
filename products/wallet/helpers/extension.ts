@@ -106,7 +106,13 @@ export async function loadWalletContext(options: WalletContextOptions = {}): Pro
     ...options.launchOptions,
   });
 
-  const context = await chromium.launchPersistentContext(userDataDir, launchOptions);
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    ...launchOptions,
+    // Wallet UI assertions and screenshots are written against the Chinese
+    // locale. Pin the browser locale so the suite is deterministic on runners
+    // whose host image defaults to English.
+    locale: 'zh-CN',
+  });
 
   // Service workers can take a moment to register on first launch; resolve
   // the extension id by waiting for one rather than racing the lookup.
