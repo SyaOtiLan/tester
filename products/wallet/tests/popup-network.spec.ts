@@ -28,7 +28,7 @@ const NET_RPC = 'https://e2e.example.invalid/rpc';
 const NET_CHAIN_ID = '0x539'; // 1337
 const NET_SYMBOL = 'E2E';
 
-test(localizedTitle("【网络管理 / UI】 通过 UI 添加自定义网络并切换到它", "add a custom network via the UI and switch to it"), async ({ recorder }) => {
+test(localizedTitle("【网络管理 / UI】 WL-UI-016 通过 UI 添加自定义网络并切换到它", "WL-UI-016: add a custom network via the UI and switch to it"), async ({ recorder }) => {
   const ctx = await loadWalletContext();
   try {
     await stubPublicEndpoints(ctx.context);

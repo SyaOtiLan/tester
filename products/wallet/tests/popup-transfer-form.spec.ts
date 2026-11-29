@@ -30,7 +30,7 @@ import { byId, createAndUnlockWallet, openPopup, openTransferPage } from '../hel
 const RECIPIENT = '0x1111111111111111111111111111111111111111';
 const AMOUNT = '1.25';
 
-test(localizedTitle("【转账与交易 / UI】 转账表单在弹出窗口关闭+重新打开后仍然有效", "transfer form survives popup close + reopen"), async ({ recorder }) => {
+test(localizedTitle("【转账与交易 / UI】 WL-UI-026 转账表单在弹出窗口关闭+重新打开后仍然有效", "WL-UI-026: transfer form survives popup close + reopen"), async ({ recorder }) => {
   const ctx = await loadWalletContext();
   try {
     await stubPublicEndpoints(ctx.context);

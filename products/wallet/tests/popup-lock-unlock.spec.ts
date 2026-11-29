@@ -23,7 +23,7 @@ import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
 import { TEST_PASSWORD, byId, createAndUnlockWallet, openPopup } from '../helpers/popup';
 
-test(localizedTitle("【安全与备份恢复 / UI】 锁定 + 解锁 + SW-kill 恢复保留钱包访问权限", "lock + unlock + SW-kill recovery preserves wallet access"), async ({ recorder }) => {
+test(localizedTitle("【安全与备份恢复 / UI】 WL-UI-023 锁定 + 解锁 + SW-kill 恢复保留钱包访问权限", "WL-UI-023: lock + unlock + SW-kill recovery preserves wallet access"), async ({ recorder }) => {
   const ctx = await loadWalletContext();
   try {
     await stubPublicEndpoints(ctx.context);

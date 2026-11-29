@@ -24,8 +24,8 @@ const TEST_WALLET_NAME = 'E2E Wallet';
 
 test(
   localizedTitle(
-    '【钱包创建与初始化 / UI】 欢迎→创建钱包→设置密码登陆#walletPage',
-    'welcome → create wallet → set password lands on #walletPage',
+    '【钱包创建与初始化 / UI】 WL-UI-001 / WL-UI-002 / WL-UI-003 欢迎→创建钱包→设置密码登陆#walletPage',
+    'WL-UI-001 / WL-UI-002 / WL-UI-003: welcome → create wallet → set password lands on #walletPage',
   ),
   async ({ recorder }) => {
     const ctx = await loadWalletContext();
@@ -84,8 +84,8 @@ test(
 // these will catch it.
 test(
   localizedTitle(
-    '【钱包创建与初始化 / UI】 弹出视口默认匹配钱包 UI 期望',
-    'popup viewport defaults match wallet UI expectations',
+    '【钱包创建与初始化 / UI】 WL-UI-004 弹出视口默认匹配钱包 UI 期望',
+    'WL-UI-004: popup viewport defaults match wallet UI expectations',
   ),
   () => {
     expect(POPUP_WIDTH).toBe(380);
@@ -97,8 +97,8 @@ test(
 // changes its return shape this will surface at type-check time.
 test(
   localizedTitle(
-    '【钱包创建与初始化 / UI】 loadWalletContext 返回预期的形状',
-    'loadWalletContext returns the expected shape',
+    '【钱包创建与初始化 / UI】 WL-UI-004 loadWalletContext 返回预期的形状',
+    'WL-UI-004: loadWalletContext returns the expected shape',
   ),
   async () => {
     const ctx: WalletContext = await loadWalletContext({ headless: true });

@@ -114,7 +114,7 @@ async function sepoliaBalanceWei(address: string): Promise<bigint> {
   return BigInt(hex);
 }
 
-test(localizedTitle("【转账与交易 / E2E】 在 Sepolia 上广播真实交易并在活动列表中看到它", "broadcast a real transaction on Sepolia and see it in the activity list"), async ({
+test(localizedTitle("【转账与交易 / E2E】 WL-E2E-001 在 Sepolia 上广播真实交易并在活动列表中看到它", "WL-E2E-001: broadcast a real transaction on Sepolia and see it in the activity list"), async ({
   recorder,
 }) => {
   // Block every YeYing public host — this test specifically targets

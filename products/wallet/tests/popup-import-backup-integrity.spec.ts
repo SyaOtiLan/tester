@@ -24,8 +24,8 @@ interface IdentityListResult {
 
 test(
   localizedTitle(
-    '【钱包导入 / UI】错误密码和篡改文件不能创建钱包或身份',
-    'wrong passwords and tampered backup files create no wallet or identity',
+    '【钱包导入 / UI】 WL-UI-035 错误密码和篡改文件不能创建钱包或身份',
+    'WL-UI-035: wrong passwords and tampered backup files create no wallet or identity',
   ),
   async ({ recorder }) => {
     const fileDir = mkdtempSync(join(tmpdir(), 'yeying-wallet-backup-integrity-'));

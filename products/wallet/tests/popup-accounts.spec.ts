@@ -37,7 +37,7 @@ async function fillPasswordPromptIfShown(popup: import('@playwright/test').Page)
   }
 }
 
-test(localizedTitle("【账户管理 / UI】 添加第二个 HD 帐户，然后从标题切换器切换到该帐户", "add a second HD account, then switch to it from the header switcher"), async ({
+test(localizedTitle("【账户管理 / UI】 WL-UI-011 添加第二个 HD 帐户，然后从标题切换器切换到该帐户", "WL-UI-011: add a second HD account, then switch to it from the header switcher"), async ({
   recorder,
 }) => {
   const ctx = await loadWalletContext();
@@ -100,7 +100,7 @@ test(localizedTitle("【账户管理 / UI】 添加第二个 HD 帐户，然后�
   }
 });
 
-test(localizedTitle("【账户管理 / UI】 从详细信息页面重命名帐户会保留新名称", "rename an account from the detail page persists the new name"), async ({ recorder }) => {
+test(localizedTitle("【账户管理 / UI】 WL-UI-012 从详细信息页面重命名帐户会保留新名称", "WL-UI-012: rename an account from the detail page persists the new name"), async ({ recorder }) => {
   const ctx = await loadWalletContext();
   try {
     await stubPublicEndpoints(ctx.context);
