@@ -317,8 +317,26 @@ export async function addCustomNetwork(
  * via {@link addCustomNetwork} after the popup loaded becomes selectable.
  */
 export async function openTransferPage(popup: Page): Promise<void> {
-  await byId(popup, 'transferBtn').click();
+  const transferButton = byId(popup, 'transferBtn');
+  if (!(await transferButton.isVisible())) {
+    // New wallets start on KnowDoGraph, which has no asset-transfer surface.
+    // Transaction-flow tests explicitly enter an asset chain before opening
+    // the transfer page.
+    await switchToEthereumNetwork(popup);
+    await transferButton.waitFor({ state: 'visible' });
+  }
+  await transferButton.click();
   await byId(popup, 'transferPage').waitFor({ state: 'visible' });
+}
+
+/** Select Ethereum before a test exercises EVM-specific dApp behavior. */
+export async function switchToEthereumNetwork(popup: Page): Promise<void> {
+  const switched = await sendSw<{ success?: boolean; error?: string }>(popup, 'SWITCH_NETWORK', {
+    networkKey: 'ethereum',
+  });
+  if (!switched?.success) {
+    throw new Error(`Unable to switch to Ethereum: ${switched?.error ?? 'unknown error'}`);
+  }
 }
 
 /**

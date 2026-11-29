@@ -34,7 +34,7 @@ async function fillPasswordPrompt(popup: Page, password = TEST_PASSWORD) {
 
 /** Navigate walletPage → accounts management page. */
 async function openAccountsPage(popup: Page) {
-  await byId(popup, 'accountHeader').click();
+  await byId(popup, 'accountDropdownBtn').click();
   await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
   await byId(popup, 'manageAccountsBtn').click();
   await byId(popup, 'accountsPage').waitFor({ state: 'visible' });
@@ -50,8 +50,9 @@ test(localizedTitle("【安全与备份恢复 / UI】 通过密码从账户页�
     await openAccountsPage(popup);
     await recorder.step(popup, '打开账户管理页');
 
-    // --- Mnemonic (HD wallet header 🗎 button) ---
-    await popup.locator('#walletList .view-mnemonic-btn').first().click();
+    // --- Mnemonic (wallet action menu) ---
+    await popup.locator('#walletList .wallet-header .account-menu-btn').first().click();
+    await popup.locator('#accountActionMenu [data-action="view-mnemonic"]').click();
     await fillPasswordPrompt(popup);
     await byId(popup, 'secretDisplayModal').waitFor({ state: 'visible', timeout: 10_000 });
     const mnemonic = (await byId(popup, 'secretDisplayValue').inputValue()).trim();
@@ -62,8 +63,9 @@ test(localizedTitle("【安全与备份恢复 / UI】 通过密码从账户页�
     await byId(popup, 'confirmSecretDisplayBtn').click();
     await byId(popup, 'secretDisplayModal').waitFor({ state: 'hidden', timeout: 10_000 });
 
-    // --- Private key (per-account 🔑 button) ---
-    await popup.locator('#walletList .view-private-key-btn').first().click();
+    // --- Private key (account action menu) ---
+    await popup.locator('#walletList .account-item .account-menu-btn').first().click();
+    await popup.locator('#accountActionMenu [data-action="view-private-key"]').click();
     await fillPasswordPrompt(popup);
     await byId(popup, 'secretDisplayModal').waitFor({ state: 'visible', timeout: 10_000 });
     const privateKey = (await byId(popup, 'secretDisplayValue').inputValue()).trim();
@@ -135,7 +137,8 @@ test(localizedTitle("【安全与锁定恢复 / UI】 WL-UI-024 使用错误密�
     await openAccountsPage(popup);
 
     // Open the reveal flow, then submit a WRONG (but ≥8-char) password.
-    await popup.locator('#walletList .view-private-key-btn').first().click();
+    await popup.locator('#walletList .account-item .account-menu-btn').first().click();
+    await popup.locator('#accountActionMenu [data-action="view-private-key"]').click();
     const prompt = popup.locator('#passwordPromptModal');
     await prompt.waitFor({ state: 'visible', timeout: 10_000 });
     await popup.locator('#passwordPromptInput').fill('totally-wrong-1');

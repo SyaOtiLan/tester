@@ -2,8 +2,7 @@
  * Wallet — dApp integration: real wallet extension drives the router SPA.
  *
  * Mirrors `dapp-warehouse.spec.ts`. The router SPA is React + Ant Design
- * with a single "Wallet Login" button at the landing page (probed on
- * 2026-09-13 — title "Router", no admin shell, single-page). The wallet
+ * with a wallet-login button at the landing page. The wallet
  * injects `window.ethereum` and the dApp calls `eth_requestAccounts` →
  * the wallet shows an approval window → user approves → SIWE handshake
  * starts.
@@ -71,9 +70,8 @@ test(localizedTitle("【dApp 连接与 Provider / DAPP】 真实钱包驱动路�
     expect(flags.isMetaMask).toBeFalsy();
     expect(flags.hasRequest).toBe(true);
 
-    // The router's "Wallet Login" button must be visible — that's the
-    // entry point the user clicks to start SIWE.
-    await expect(dapp.locator('.ant-btn').filter({ hasText: 'Wallet Login' })).toBeVisible({
+    // The router localizes this entry point.
+    await expect(dapp.getByRole('button', { name: /Wallet Login|钱包登陆/ })).toBeVisible({
       timeout: 10_000,
     });
   } finally {

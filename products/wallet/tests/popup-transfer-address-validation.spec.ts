@@ -29,7 +29,7 @@ import { test, expect } from '../fixtures';
 
 import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
-import { byId, createAndUnlockWallet } from '../helpers/popup';
+import { byId, createAndUnlockWallet, openTransferPage as openTransferPageForWallet } from '../helpers/popup';
 
 const VALID_AMOUNT = '0.001';
 // 40 hex chars but the wrong length (39) — fails the format regex.
@@ -41,8 +41,7 @@ const VALID_LOWERCASE = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8';
 
 async function openTransferPage(context: import('@playwright/test').BrowserContext, extensionId: string) {
   const popup = await createAndUnlockWallet(context, extensionId);
-  await byId(popup, 'transferBtn').click();
-  await byId(popup, 'transferPage').waitFor({ state: 'visible' });
+  await openTransferPageForWallet(popup);
   return popup;
 }
 

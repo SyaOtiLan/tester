@@ -47,7 +47,7 @@ test(localizedTitle("【账户管理 / UI】 添加第二个 HD 帐户，然后�
     await recorder.step(popup, '创建并解锁钱包，进入主页');
 
     // Open the account switcher → manage accounts.
-    await byId(popup, 'accountHeader').click();
+    await byId(popup, 'accountDropdownBtn').click();
     await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
     // Exactly one account to start with.
     const switcherItems = popup.locator('#accountSwitcherList .account-switcher-item');
@@ -80,7 +80,7 @@ test(localizedTitle("【账户管理 / UI】 添加第二个 HD 帐户，然后�
 
     const activeBefore = (await byId(popup, 'accountName').textContent())?.trim();
 
-    await byId(popup, 'accountHeader').click();
+    await byId(popup, 'accountDropdownBtn').click();
     await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
     await expect(popup.locator('#accountSwitcherList .account-switcher-item')).toHaveCount(2);
     // Click the item that is NOT currently active.
@@ -106,7 +106,7 @@ test(localizedTitle("【账户管理 / UI】 从详细信息页面重命名帐�
     await stubPublicEndpoints(ctx.context);
     const popup = await createAndUnlockWallet(ctx.context, ctx.extensionId);
 
-    await byId(popup, 'accountHeader').click();
+    await byId(popup, 'accountDropdownBtn').click();
     await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
     await byId(popup, 'manageAccountsBtn').click();
     await byId(popup, 'accountsPage').waitFor({ state: 'visible' });
@@ -142,7 +142,7 @@ test(localizedTitle("【账户管理 / UI】 WL-UI-013 删除 / 移除账户", "
 
     // Open accounts management and add a second derived account so we can
     // delete one without emptying the wallet.
-    await byId(popup, 'accountHeader').click();
+    await byId(popup, 'accountDropdownBtn').click();
     await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
     await byId(popup, 'manageAccountsBtn').click();
     await byId(popup, 'accountsPage').waitFor({ state: 'visible' });
@@ -161,7 +161,7 @@ test(localizedTitle("【账户管理 / UI】 WL-UI-013 删除 / 移除账户", "
         await popup.locator('#accountsPage .back-btn:visible').first().click().catch(() => {});
       }
       await byId(popup, 'walletPage').waitFor({ state: 'visible' });
-      await byId(popup, 'accountHeader').click();
+      await byId(popup, 'accountDropdownBtn').click();
       await byId(popup, 'accountSwitcherMenu').waitFor({ state: 'visible' });
       await byId(popup, 'manageAccountsBtn').click();
       await byId(popup, 'accountsPage').waitFor({ state: 'visible' });
@@ -169,13 +169,12 @@ test(localizedTitle("【账户管理 / UI】 WL-UI-013 删除 / 移除账户", "
     await expect(popup.locator('#walletList .account-item')).toHaveCount(2, { timeout: 10_000 });
     await recorder.step(popup, '准备好两个账户，即将删除其一');
 
-    // Delete the second account via its 🗑️ button → confirm modal →
-    // password prompt. The row's action buttons only reveal on hover, so
-    // hover the row first, then force the click.
+    // Delete the second account through its account-action menu, then confirm
+    // the modal and password prompt.
     const secondItem = popup.locator('#walletList .account-item').nth(1);
     await secondItem.scrollIntoViewIfNeeded();
-    await secondItem.hover();
-    await secondItem.locator('.delete-btn').click({ force: true });
+    await secondItem.locator('.account-menu-btn').click();
+    await popup.locator('#accountActionMenu [data-action="delete-account"]').click();
     await popup.locator('#deleteAccountModal').waitFor({ state: 'visible' });
     await popup.locator('#confirmDeleteAccount').click();
 

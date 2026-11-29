@@ -32,7 +32,7 @@ import { test, expect } from '../fixtures';
 
 import { loadWalletContext, teardownWalletContext } from '../helpers/extension';
 import { stubPublicEndpoints } from '../helpers/network';
-import { byId, openPopup, sendSw, selectImportNetwork } from '../helpers/popup';
+import { byId, openPopup, sendSw, selectImportNetwork, switchToEthereumNetwork } from '../helpers/popup';
 
 const TEST_TRON_PRIVATE_KEY =
   '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
@@ -54,6 +54,7 @@ test(localizedTitle("【popup chain handler evm guard / DAPP】 当 Tron 处于�
     await byId(popup, 'importWalletPassword').fill(TEST_PASSWORD);
     await byId(popup, 'importBtn').click();
     await byId(popup, 'walletPage').waitFor({ state: 'visible', timeout: 30_000 });
+    await switchToEthereumNetwork(popup);
 
     // -- Step 1: confirm the EVM guard is OFF on the default EVM network -----
     const chainIdOk = await sendSw<{ success?: boolean; chainId?: string }>(popup, 'GET_CURRENT_CHAIN_ID');
@@ -106,9 +107,9 @@ test(localizedTitle("【popup chain handler evm guard / DAPP】 当 Tron 处于�
     expect(tronChainIdStr.startsWith('0x')).toBe(false);
 
     // -- Step 4: switch back to the default EVM network; EVM behaviour resumes
-    const back = await sendSw<{ success: boolean; error?: string }>(popup, 'SWITCH_NETWORK', { networkKey: 'yeying' });
+    const back = await sendSw<{ success: boolean; error?: string }>(popup, 'SWITCH_NETWORK', { networkKey: 'ethereum' });
     if (!back?.success) {
-      throw new Error('SWITCH_NETWORK back to yeying failed: ' + JSON.stringify(back));
+      throw new Error('SWITCH_NETWORK back to Ethereum failed: ' + JSON.stringify(back));
     }
     expect(back.success).toBe(true);
     const restored = await sendSw<{ success?: boolean; chainId?: string }>(popup, 'GET_CURRENT_CHAIN_ID');
