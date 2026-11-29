@@ -74,6 +74,18 @@ class LocalSourceModeTests(unittest.TestCase):
         source = (ROOT / "scripts/local-source-services.py").read_text()
         self.assertIn('TESTER_LOCAL_SERVICE_START_TIMEOUT", "300"', source)
 
+    def test_local_warehouse_fixture_disables_s3_without_master_key(self):
+        manager = load_manager()
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder) / "warehouse"
+            repo.mkdir()
+            sources = {"warehouse": repo}
+            cwd, command, env = manager.command_for("warehouse-api", sources, manager.DEFAULT_PORTS)
+
+        self.assertEqual(cwd, repo)
+        self.assertEqual(command[0], "bin/warehouse")
+        self.assertEqual(env["WAREHOUSE_S3_ENABLED"], "false")
+
     def test_node_local_config_rewrites_identity_origins_with_isolated_ports(self):
         manager = load_manager()
         with tempfile.TemporaryDirectory() as folder:
