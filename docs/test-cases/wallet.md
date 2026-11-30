@@ -360,6 +360,14 @@
 - 等待一个确认，核对成功回执和收款余额的精确增量。
 - 测试链实际执行钱包签名后的交易。公共网络的可达性和手续费变化可通过另行配置的在线测试评估。
 
+### WL-E2E-002 Sepolia 公网广播与确认
+
+- 实现位于 `products/wallet/tests/popup-send-sepolia.spec.ts`，配置 `WALLET_SEPOLIA_RPC_URL` 后执行。
+- 在部署目录 `.env.local` 中配置专用账户的 `WALLET_SEPOLIA_PRIVATE_KEY`，账户至少持有 0.00003 Sepolia ETH。账户应具有普通 EOA 状态。
+- 通过钱包导入账户并切换到 Sepolia，每次向随机测试收款地址转账 0.000001 ETH。
+- 验证活动列表交易哈希、一个链上确认、成功回执、交易双方、金额、链 ID 和收款余额增量。
+- RPC 已配置时，余额不足和 RPC 故障均以失败反馈。密钥通过 Tester 现有报告脱敏流程处理。
+
 ### WL-UI-027 收款地址非法(EIP-55 校验和)被拒绝
 
 - 优先级:P0

@@ -56,6 +56,14 @@ GPU 的源码模式通过 `runtime.json` 中 `TESTER_LOCAL_SOURCE_MODE=1` 和 `T
 - Wallet WL-E2E-001 每轮使用随机回环端口启动独立 Ganache 链，验证实际签名、广播、成功回执及收款余额增量。Ganache 随 Tester 测试依赖打包，执行者无需额外配置测试链或充值。
 - Router 在 Responses 场景期间遇到 GORM `PreparedStmtDB.Reset` 与语句准备并发，调用空 `sql.Stmt.Close` 导致整个进程退出。后续测试因此连接失败。Router PR #320 将 GORM 从 1.25.10 升至 1.25.12，增加准备期间 Reset 的回归测试。旧依赖可复现相同堆栈，升级后连续 100 次通过，race 模式连续 10 次通过，模型、渠道控制器和转发控制器测试通过。
 
+## Sepolia 公网交易补充
+
+WL-E2E-002 使用部署目录 `.env.local` 中的 `WALLET_SEPOLIA_RPC_URL` 与 `WALLET_SEPOLIA_PRIVATE_KEY` 配置专用账户。该用例验证钱包广播、链上成功回执和收款余额增量，每次转账 0.000001 Sepolia ETH。配置 RPC 后，余额不足会直接报告失败。
+
+原公开 Hardhat 地址 `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` 已具有 EIP-7702 委托代码。链上追踪显示，一笔转入的 0.05 Sepolia ETH 在同一交易内全额转往另一地址。公网测试账户改为独立生成并保存在 GPU 私有配置中，仓库模板仅包含空配置项。 [已观察到的转入交易](https://sepolia.etherscan.io/tx/0xe373e3557532a0fa9e5cdb7440eab19284e83707c51526d36feabfcc3f5db68c)
+
+WL-E2E-001 的本地 EVM 场景继续执行。新增的公网场景已使用独立开发链验证 UI、签名广播和回执断言，GPU 公网验证等待专用账户充值。
+
 ## Node
 
 | 批次                                                                                                              | 模式                                         | Tester / Node 提交    | 通过 | 失败 | 跳过 |
