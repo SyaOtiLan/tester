@@ -641,7 +641,10 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], ware
     if name == "warehouse-web":
         return repo("warehouse") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["WAREHOUSE_BASE_URL"])], {"VITE_API_BASE": ""}
     if name == "chat-web":
-        return repo("chat"), ["npm", "run", "dev", "--", "--hostname", "127.0.0.1", "--port", str(ports["CHAT_BASE_URL"])], {}
+        return repo("chat"), [
+            "node_modules/.bin/next", "dev", "--webpack", "--hostname", "127.0.0.1",
+            "--port", str(ports["CHAT_BASE_URL"]),
+        ], {"PORT": str(ports["CHAT_BASE_URL"])}
     if name in {"social-platform", "social-server", "social-rtc", "social-identity"}:
         return repo("social"), ["./cmd", "local-start", "platform", "server", "rtc", "web3-identity"], {}
     if name == "social-web":
@@ -935,6 +938,15 @@ def start(args: argparse.Namespace) -> int:
                 build_node_web(cwd, shas["node"], process_env)
             elif project:
                 build_for(project, sources[project], stamps, env)
+            if name == "chat-web":
+                skill_log = (logs / "chat-skill-build.log").open("a", encoding="utf-8")
+                try:
+                    subprocess.run(
+                        ["npm", "run", "skill"], cwd=cwd, env=process_env,
+                        stdout=skill_log, stderr=subprocess.STDOUT, check=True,
+                    )
+                finally:
+                    skill_log.close()
             url_key = config["services"].get(name, {}).get("url_key")
             log_path = logs / f"{name}.log"
             stream = log_path.open("a", encoding="utf-8")
