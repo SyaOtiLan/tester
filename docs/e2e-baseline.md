@@ -24,6 +24,38 @@
 
 以上表格仅使用本次全量归属结果。单产品历史报告保留各自的批次和运行条件。
 
+## 2026-11-30 四项目完整回归
+
+GPU 的源码模式通过 `runtime.json` 中 `TESTER_LOCAL_SOURCE_MODE=1` 和 `TESTER_FULL_PROJECTS=node,router,wallet,warehouse` 执行四个项目的全部 367 项测试。环境准备、测试筛选和批次 `planned_projects` 使用相同范围。每轮创建隔离的数据库、源码工作区与服务端口，结束后清理临时服务和数据库。
+
+调试基于 Tester 制品 `v0.1.31-fd0995c`，在 GPU 安装候选修复文件并补齐 Ganache 依赖，对应 Tester 提交 `b20732e` 及其父提交。批次元数据中的 `tester_sha` 仍来自原制品，因此核对候选结果时需要同时参考本节记录。正式升级需要把 Tester PR #58 合并后重新打包。
+
+| 批次 | Node | Router | Wallet | Warehouse |
+| --- | --- | --- | --- | --- |
+| [12:12](https://tester.tidukongjian.com/report/runs/2026-11-30_12-12-21+0800/index.html) | 61 通过 | 118 通过 | 92 通过、1 失败、1 跳过 | 92 通过、2 失败 |
+| [12:37](https://tester.tidukongjian.com/report/runs/2026-11-30_12-37-40+0800/index.html) | 61 通过 | 83 通过、32 失败、3 跳过 | 94 通过 | 94 通过 |
+| [12:56](https://tester.tidukongjian.com/report/runs/2026-11-30_12-56-14+0800/index.html) | 61 通过 | 118 通过 | 94 通过 | 94 通过 |
+
+最终批次 `b85016bf6b6e2a57c93a6232` 于 13:14 完成，367 项全部一次通过，失败、跳过、预期失败和重试均为 0。运行配置为一个 worker、四项目零重试。Skill API、私有执行结果和发布摘要的计数一致。
+
+| 产品 | 最终批次源码提交 | 来源 |
+| --- | --- | --- |
+| Node | `d7a20dc024b13a07e93c392f11fb9b88e9d50f2d` | 社区 main |
+| Router | `739698c4357c959cdd96bdc16133cab74a6572b4` | PR #320 修复候选 |
+| Wallet | `ab92e235b736bfdac3f79c5c8cbc70fa5d13f896` | 社区 main |
+| Warehouse | `b5fcc074e3df6da6624911d07c59d479b1cf300e` | 社区 main |
+
+该候选验证临时从独立源码目录读取 Router fork main，其他三个项目继续检出社区 main。验证结束后，GPU `TESTER_PRODUCT_SOURCE_ROOT` 恢复为 `/root/code/tester-local-sources`，正常运行继续检出社区 main。Router PR #320 合并后，源码模式会在下次任务自动检出并构建修复。Tester PR #58 合并、打包并升级后，运行脚本和用例修复进入正式制品。当前四项目完整通过的证据对应上表版本。
+
+本轮修复涵盖以下问题。
+
+- systemd 启动环境缺少 `HOME`，子进程 Git 未读取代理配置，源码同步长时间等待。服务运行环境现在补齐运行用户的主目录。
+- 源码隔离任务启动新的 Router 进程和数据库时，原共享服务的限流冷却时间仍然延迟任务。源码模式直接准备隔离实例。
+- Warehouse WH-API-011 根据邮箱登录配置校验明确的禁用响应，开启时要求有效的成功响应。首页烟测等待资源加载和 Warehouse 标题渲染。
+- Wallet 的 Solana 费用用例在后台切换网络后重新载入弹窗，校验目标链和转账入口。该费用展示场景屏蔽公网 Solana RPC。
+- Wallet WL-E2E-001 每轮使用随机回环端口启动独立 Ganache 链，验证实际签名、广播、成功回执及收款余额增量。Ganache 随 Tester 测试依赖打包，执行者无需额外配置测试链或充值。
+- Router 在 Responses 场景期间遇到 GORM `PreparedStmtDB.Reset` 与语句准备并发，调用空 `sql.Stmt.Close` 导致整个进程退出。后续测试因此连接失败。Router PR #320 将 GORM 从 1.25.10 升至 1.25.12，增加准备期间 Reset 的回归测试。旧依赖可复现相同堆栈，升级后连续 100 次通过，race 模式连续 10 次通过，模型、渠道控制器和转发控制器测试通过。
+
 ## Node
 
 | 批次                                                                                                              | 模式                                         | Tester / Node 提交    | 通过 | 失败 | 跳过 |
@@ -79,7 +111,7 @@ Node 用例文档包含 58 个唯一业务 ID，均已实现。Playwright 列出
 
 该 GPU 批次使用旧 Tester 源码，38 项失败集中在钱包界面选择器、旧中文文案、默认网络和 EVM `chainId` 假设。当前 Tester `main` 已修正账户切换入口、测试钱包默认切到 Ethereum、钱包浏览器语言和相应的界面断言。使用当前工作区的 Tester `aa7d7a2` 运行同一 Wallet checkout 时，84 项通过、0 项失败、10 项跳过。9 个跳过项依赖 Node、Router、Warehouse 的 Web 地址，各 3 项。剩余 1 项是 Sepolia 真实交易用例，测试账户余额为 100407 wei，低于 0.00003 ETH 的执行门槛。
 
-11 月 30 日，Wallet 社区 `ab92e235` 在本地源码模式复测，93 通过、0 失败、1 跳过。Node `d7a20dc`、Router `ba2ea123` 和 Warehouse `80fede40` 均由本轮启动，9 项跨产品 dApp 场景已通过。剩余一项是需要资金的 Sepolia 真实交易 `WL-E2E-001`。
+11 月 30 日早期，Wallet 社区 `ab92e235` 在本地源码模式复测，93 通过、0 失败、1 跳过。Node `d7a20dc`、Router `ba2ea123` 和 Warehouse `80fede40` 均由本轮启动，9 项跨产品 dApp 场景已通过。剩余一项是需要资金的 Sepolia 真实交易 `WL-E2E-001`。
 
 ## Warehouse
 
