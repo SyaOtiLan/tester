@@ -194,7 +194,7 @@ const EXTRA_KEYS: Record<ProductName, string[]> = {
    * `WALLET_EXTENSION_PATH` if set; otherwise fall back to
    * `WALLET_REPO_PATH` so the convention matches marketplace/book.
    */
-  wallet: ['WALLET_EXTENSION_PATH', 'WALLET_REPO_PATH'],
+  wallet: ['WALLET_EXTENSION_PATH', 'WALLET_REPO_PATH', 'WALLET_SEPOLIA_RPC_URL', 'WALLET_SEPOLIA_PRIVATE_KEY'],
 };
 
 /** Return the base URL for a product, or undefined if not configured. */
