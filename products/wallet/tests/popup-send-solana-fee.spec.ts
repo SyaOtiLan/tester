@@ -32,6 +32,7 @@ test(localizedTitle("【转账与交易 / UI】 Solana-模式费用估算显示 
   const ctx = await loadWalletContext();
   try {
     await stubPublicEndpoints(ctx.context);
+    await ctx.context.route('https://*.solana.com/**', route => route.abort('connectionfailed'));
 
     const popup = await openPopup(ctx.context, ctx.extensionId);
 
@@ -47,7 +48,16 @@ test(localizedTitle("【转账与交易 / UI】 Solana-模式费用估算显示 
     await byId(popup, 'walletPage').waitFor({ state: 'visible', timeout: 30_000 });
 
     // -- Step 2: switch to Solana mainnet -------------------------------------
-    await sendSw(popup, 'SWITCH_NETWORK', { networkKey: 'solanaMainnet' });
+    const switched = await sendSw<{ success: boolean; chainKey: string; error?: string }>(
+      popup, 'SWITCH_NETWORK', { networkKey: 'solanaMainnet' },
+    );
+    expect(switched.success, switched.error).toBe(true);
+    expect(switched.chainKey).toBe('solana:mainnet-beta');
+    // Direct background messages bypass the popup network-selector callback.
+    // Reopen its persisted network state before exercising the transfer UI.
+    await popup.reload({ waitUntil: 'domcontentloaded' });
+    await expect(byId(popup, 'walletPage')).toBeVisible();
+    await expect(byId(popup, 'transferBtn')).toBeVisible();
     await recorder.step(popup, '切到 Solana 主网后页面', {
       note: '等待钱包刷新当前网络和首页操作入口。',
     });

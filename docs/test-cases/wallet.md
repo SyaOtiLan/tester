@@ -349,18 +349,16 @@
   2. 关闭 popup 页面,重开。
 - 预期结果:重开自动回到 `#transferPage` 且字段值保留;未触发重新锁定;后退返回 `#walletPage`。
 
-### WL-E2E-001 Sepolia 真实广播交易并在活动列表与链上确认
+### WL-E2E-001 独立 EVM 链广播交易并验证回执和余额
 
-- 优先级:P0
-- 类型:E2E
-- 状态:✅ 已实现 — products/wallet/tests/popup-send-tx.spec.ts
-- 前置条件:**需真实网络**——Sepolia 公共 RPC 可达;导入的账户在 Sepolia 有足够余额(≥ 约 0.00003 ETH,不足则用例自动跳过);屏蔽 `*.yeying.pub` 与主网 RPC。
-- 步骤:
-  1. 导入 Hardhat 助记词(账户 #0)。
-  2. 经 SW 消息 `ADD_CUSTOM_NETWORK` 注册 Sepolia,再经转账页选择器切换到 Sepolia。
-  3. 收款填销毁地址 `0x00..01`、金额极小值,`#sendBtn` 提交,如弹密码框则填密码。
-  4. 等 `#globalWaitingOverlay` 出现并消失。
-- 预期结果:`#transactionList` 出现携带 `data-tx-hash`(`0x`+64 hex)的新交易;经 `eth_getTransactionByHash` 交叉校验 `from` 为该账户,交易确实上链。
+- 优先级 P0，类型 E2E。
+- 实现位于 `products/wallet/tests/popup-send-tx.spec.ts`。
+- 每次执行在回环地址的随机端口启动 Ganache，使用公开测试助记词初始化独立链和测试余额。用例结束后关闭浏览器、RPC 客户端和链。
+- 导入测试助记词，通过钱包注册本地网络，并通过转账页网络选择器切换网络。
+- 填写收款地址和金额，通过钱包提交交易。遇到解锁提示时输入测试密码。
+- 验证活动列表的交易哈希，并通过独立 RPC 查询交易，核对发送方、接收方、金额和链 ID。
+- 等待一个确认，核对成功回执和收款余额的精确增量。
+- 测试链实际执行钱包签名后的交易。公共网络的可达性和手续费变化可通过另行配置的在线测试评估。
 
 ### WL-UI-027 收款地址非法(EIP-55 校验和)被拒绝
 
