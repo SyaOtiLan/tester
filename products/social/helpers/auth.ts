@@ -65,7 +65,7 @@ export function buildSiweMessage(opts: {
   issuedAt?: string;
 }): string {
   const domain = opts.domain ?? SIWE_DOMAIN;
-  const uri = opts.uri ?? 'http://localhost:8082';
+  const uri = opts.uri ?? 'http://localhost:8053';
   const issuedAt = opts.issuedAt ?? new Date().toISOString();
   return (
     `${domain} wants you to sign in with your Ethereum account:\n` +
