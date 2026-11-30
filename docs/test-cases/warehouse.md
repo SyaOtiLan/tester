@@ -129,11 +129,11 @@
 ### WH-API-011 邮箱验证码发送
 - 优先级:P2
 - 类型:API
-- 状态:✅ 已实现 — products/warehouse/tests/auth-session.spec.ts:73(邮件通道 500 不可用;断言地址校验 400 与端点已接线的契约)
-- 前置条件:邮件通道已配置(或断言未配置时的降级响应)
+- 状态:✅ 已实现 — products/warehouse/tests/auth-session.spec.ts，验证非法邮箱、邮箱登录关闭契约与启用后的发送结果
+- 前置条件:配置明确的邮箱登录开关。当前产品通过 Node 钱包身份验证邮箱，旧邮箱登录默认关闭
 - 步骤:
   1. `POST /api/v1/public/auth/email/code` 提交邮箱
-- 预期结果:返回 2xx 表示验证码已发送;非法邮箱返回 4xx
+- 预期结果:非法邮箱返回 400。关闭时合法邮箱返回 403，响应为 `code=403`、`message=Email login is disabled`、`data=null`。启用时发送成功返回 200、`code=0` 和未来的到期时间。服务端错误导致用例失败
 
 ### WH-API-012 邮箱验证码登录
 - 优先级:P2

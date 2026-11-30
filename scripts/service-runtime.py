@@ -56,6 +56,7 @@ def systemd_runtime_config():
 
 def environment(config=None, required=True):
     values = os.environ.copy()
+    values.setdefault("HOME", str(Path.home()))
     configured_path = config or values.get("TESTER_RUNTIME_CONFIG") or systemd_runtime_config()
     if configured_path:
         path = Path(configured_path)

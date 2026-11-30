@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from xml.etree import ElementTree
 
-from local_test_readiness import read_env
+from local_test_readiness import read_env, select_projects
 
 
 STAMP_FORMAT = "%Y-%m-%d_%H-%M-%S%z"
@@ -69,7 +69,7 @@ def project_dependencies(repo, name):
              "has_local_default": "default_port" in services[service] or "port" in services[service]}
             for service in definition.get("services", []) if service in services
         ],
-        "in_full_run": name in manifest.get("full_run_projects", []),
+        "in_full_run": name in select_projects(manifest, "all") if manifest else False,
     }
 
 

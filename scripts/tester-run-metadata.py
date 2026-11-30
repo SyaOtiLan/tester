@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import sys
 
+from local_test_readiness import select_projects
+
 
 def private_open(path, flags):
     return os.open(path, flags, 0o600)
@@ -20,7 +22,7 @@ def main():
     manifest = runner / "local-test-dependencies.json"
     planned_projects = [project] if project else []
     if not project and manifest.is_file():
-        projects = json.loads(manifest.read_text(encoding="utf-8"))["full_run_projects"]
+        projects = select_projects(json.loads(manifest.read_text(encoding="utf-8")), "all")
         planned_projects = [name for name in projects if name != "knowledge" or local_source]
     data = {
         "run": run,

@@ -447,6 +447,11 @@ class TesterControlTests(unittest.TestCase):
         with patch.object(control.time, "time", return_value=2260):
             self.assertIsNone(control.cooldown_until("router"))
 
+    def test_isolated_source_router_does_not_wait_for_deployed_instance(self):
+        control = self.module
+        with patch.object(control, "LOCAL_SOURCE_MODE", True):
+            self.assertIsNone(control.cooldown_until("router"))
+
     def test_deferred_project_does_not_block_ready_project(self):
         control = self.module
         control.PROJECTS["book"] = {"repo": "/tmp/book", "enabled": True}

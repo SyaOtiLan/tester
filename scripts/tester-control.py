@@ -614,7 +614,7 @@ def published_report_file(relative_path: str) -> Path | None:
 
 def cooldown_until(project: str) -> float | None:
     """Router shares one localhost critical-rate-limit bucket across test runs."""
-    if project != "router":
+    if project != "router" or LOCAL_SOURCE_MODE:
         return None
     attempts = (PUBLIC / "last-attempt.txt", PUBLIC / "projects/router/last-attempt.txt")
     modified = []
