@@ -12,13 +12,13 @@ for the latest verified test-machine state.
 
 | product      | frontend / dev port  | backend port            | what is tested                                              |
 | ------------ | -------------------- | ----------------------- | ----------------------------------------------------------- |
-| warehouse    | 5173 (Vite)          | 6065 WebDAV, 6066 admin | admin login, WebDAV PROPFIND/PUT/GET, bucket UI             |
+| warehouse    | 5125 (Vite)          | 6065 WebDAV, 6066 admin | admin login, WebDAV PROPFIND/PUT/GET, bucket UI             |
 | node         | 8991                 | 8100                    | home, navigation, publish-app view                          |
 | router       | 5181 (Vite)          | 3011 (Go API)           | admin root page, sidebar items                              |
 | chat         | 3020                 | embedded Next.js API    | home, new-chat dialog; LLM conversation tests gated on keys |
-| social       | 8082                 | 8888 (via /api)         | login, nav after auth                                       |
+| social       | 8053                 | 8888 (via /api)         | login, nav after auth                                       |
 | project      | 20833 (APP_DEV_PORT) | same                    | login, dashboard sidebar                                    |
-| knowledge    | 5173                 | 8000 FastAPI            | home, search box, /health                                   |
+| knowledge    | 5113                 | 8000 FastAPI            | home, search box, /health                                   |
 | marketplace  | none (static)        | none                    | index.json schema and shape                                 |
 | book        | none (docs)          | none                    | SUMMARY.md links                                            |
 | orchestrator | 5174                 | 3900 uvicorn            | wallet login, cookie session, protected console routes      |
@@ -126,8 +126,8 @@ three steps that do not require any product running:
 For a smoke run, start a Python static server:
 
 ```bash
-python3 -m http.server 5173 --directory /tmp/stub &
-WAREHOUSE_BASE_URL=http://localhost:5173 npm test -- --project=warehouse
+python3 -m http.server 5125 --directory /tmp/stub &
+WAREHOUSE_BASE_URL=http://localhost:5125 npm test -- --project=warehouse
 ```
 
 The first `smoke` spec in each product only asserts a 2xx response, so it will

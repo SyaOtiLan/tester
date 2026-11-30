@@ -85,17 +85,17 @@
     "warehouse-api": {"url_key": "WAREHOUSE_WEBDAV_URL", "default_port": 6065},
     "warehouse-webdav": {"url_key": "WAREHOUSE_WEBDAV_URL", "default_port": 6065},
     "warehouse-admin": {"url_key": "WAREHOUSE_ADMIN_URL", "default_port": 6066},
-    "warehouse-web": {"url_key": "WAREHOUSE_BASE_URL", "default_port": 5173},
+    "warehouse-web": {"url_key": "WAREHOUSE_BASE_URL", "default_port": 5125},
     "chat-web": {"url_key": "CHAT_BASE_URL", "default_port": 3020},
     "social-platform": {"url_key": "SOCIAL_BASE_URL", "default_port": 8888},
     "social-server": {"port": 8878, "kind": "product-service"},
     "social-rtc": {"port": 8890, "kind": "product-service"},
     "social-identity": {"url_key": "SOCIAL_IDENTITY_URL", "default_port": 8901},
-    "social-web": {"url_key": "SOCIAL_WEB_URL", "default_port": 8082},
+    "social-web": {"url_key": "SOCIAL_WEB_URL", "default_port": 8053},
     "project-api": {"url_key": "PROJECT_BASE_URL", "default_port": 2222},
     "orchestrator-api": {"url_key": "ORCHESTRATOR_API_URL", "default_port": 3900},
     "orchestrator-web": {"url_key": "ORCHESTRATOR_BASE_URL", "default_port": 5174},
     "knowledge-api": {"url_key": "KNOWLEDGE_API_URL", "default_port": 8000},
-    "knowledge-web": {"url_key": "KNOWLEDGE_BASE_URL", "default_port": 5173}
+    "knowledge-web": {"url_key": "KNOWLEDGE_BASE_URL", "default_port": 5113}
   }
 }
