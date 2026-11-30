@@ -51,6 +51,15 @@ class PackageContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runtime.environment()
 
+    def test_runtime_supplies_home_when_system_service_environment_omits_it(self):
+        runtime = module("service-runtime")
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "runtime.json"
+            config.write_text('{}')
+            with patch.dict(os.environ, {}, clear=True):
+                result = runtime.environment(config=str(config))
+        self.assertEqual(result["HOME"], str(Path.home()))
+
     def test_report_formats_preserve_failures_and_skip_counts(self):
         runtime = module("service-runtime")
         value = {"summary": {"total": 1, "failed": 1, "skipped": 0},

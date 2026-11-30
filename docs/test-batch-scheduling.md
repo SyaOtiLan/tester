@@ -49,6 +49,10 @@ State --> Queue : 重启后恢复活动批次
 
 同一批次中的每个项目都有独立 runner request ID，避免覆盖另一项目的摘要。批次 ID 通过 `batch.json` 关联各项目运行记录。全量批次包含一个全量 runner，项目级批次则分别执行其所选项目。
 
+运行配置 `runtime.json` 的 `TESTER_FULL_PROJECTS` 可以指定逗号分隔的全量项目范围，例如 `node,router,wallet,warehouse`。空字符串使用 `local-test-dependencies.json` 的完整项目列表。源码服务准备、Playwright 项目筛选和批次 `planned_projects` 使用相同范围，单项目任务继续使用指定项目。修改后重启控制服务。建立基线期间可以配置已完成治理的项目，新增项目通过单独验证后再加入全量范围。报告摘要的 `suite` 会列出配置的项目范围。
+
+源码模式每批启动隔离的 Router 进程和测试数据库，调度器可以直接开始下一批。连接已有部署的 Router 时，调度器根据最近一次运行时间等待共享限流窗口，避免两个批次消耗同一配额。
+
 ## HTTP 契约
 
 手动触发需要有效钱包会话、同源 `Origin` 和 CSRF 值。请求示例：

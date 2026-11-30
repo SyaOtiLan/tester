@@ -91,7 +91,12 @@ def tcp_ready(host: str, port: int, timeout: float = 1.0) -> bool:
 
 def select_projects(config: dict, requested: str) -> list[str]:
     if requested == "all":
-        return list(config["full_run_projects"])
+        configured = os.environ.get("TESTER_FULL_PROJECTS", "").strip()
+        projects = configured.split(",") if configured else list(config["full_run_projects"])
+        projects = list(dict.fromkeys(name.strip() for name in projects))
+        if not projects or any(name not in config["projects"] for name in projects):
+            raise ValueError("TESTER_FULL_PROJECTS must contain comma-separated known project names")
+        return projects
     if requested not in config["projects"]:
         raise ValueError(f"unknown Tester project: {requested}")
     return [requested]

@@ -23,6 +23,19 @@ def load_manager():
 
 
 class LocalSourceModeTests(unittest.TestCase):
+    def test_full_run_selection_uses_validated_configured_projects(self):
+        from local_test_readiness import select_projects
+
+        config = {"full_run_projects": ["node", "wallet"], "projects": {"node": {}, "wallet": {}}}
+        with mock.patch.dict(os.environ, {"TESTER_FULL_PROJECTS": " wallet, node,wallet "}):
+            self.assertEqual(select_projects(config, "all"), ["wallet", "node"])
+            self.assertEqual(select_projects(config, "node"), ["node"])
+        with mock.patch.dict(os.environ, {"TESTER_FULL_PROJECTS": "node,missing"}):
+            with self.assertRaises(ValueError):
+                select_projects(config, "all")
+        with mock.patch.dict(os.environ, {"TESTER_FULL_PROJECTS": ""}):
+            self.assertEqual(select_projects(config, "all"), ["node", "wallet"])
+
     def test_repository_readiness_prefers_community_upstream_main(self):
         path = ROOT / "scripts/local_test_readiness.py"
         spec = importlib.util.spec_from_file_location("tester_local_test_readiness", path)

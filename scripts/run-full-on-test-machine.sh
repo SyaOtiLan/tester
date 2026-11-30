@@ -154,6 +154,12 @@ fi
 playwright_args=(test --config=playwright.safe.config.ts --workers=1)
 if [[ -n "$project" ]]; then
     playwright_args+=("--project=$project")
+elif [[ -n "${TESTER_FULL_PROJECTS:-}" ]]; then
+    IFS=',' read -r -a full_projects <<< "$TESTER_FULL_PROJECTS"
+    for full_project in "${full_projects[@]}"; do
+        full_project="${full_project//[[:space:]]/}"
+        playwright_args+=("--project=$full_project")
+    done
 fi
 
 set +e
@@ -260,7 +266,13 @@ summary = {
     'run': stamp,
     'started_at': started_at,
     'finished_at': finished_at,
-    'suite': f'project: {project}' if project else ('all local-source projects' if os.environ.get('TESTER_LOCAL_SOURCE_MANIFEST') else 'all safe projects (Knowledge excluded)'),
+    'suite': f'project: {project}' if project else (
+        'configured full run: ' + os.environ['TESTER_FULL_PROJECTS']
+        if os.environ.get('TESTER_FULL_PROJECTS') else (
+            'all local-source projects' if os.environ.get('TESTER_LOCAL_SOURCE_MANIFEST')
+            else 'all safe projects (Knowledge excluded)'
+        )
+    ),
     'status': 'passed' if exit_code == '0' else 'failed',
     'exit_code': int(exit_code),
     **counts,

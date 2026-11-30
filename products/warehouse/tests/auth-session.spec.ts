@@ -8,9 +8,9 @@
  *     the browser no longer holds a refresh credential. Verified: refresh
  *     works pre-logout (200), fails post-logout (401).
  *   - WH-API-011 邮箱验证码发送: POST /auth/email/code — a malformed address is
- *     rejected 400; a well-formed address is accepted (2xx) or, when the mail
- *     channel is not configured in this environment, degrades to 5xx. Either
- *     proves the endpoint is wired and validating (never 404).
+ *     rejected 400; a disabled legacy email login returns an exact 403
+ *     contract. An enabled endpoint must send successfully and return expiry
+ *     metadata. Server errors fail the case.
  *   - WH-API-012 邮箱验证码登录: POST /auth/email/login with a wrong/expired code
  *     is rejected 4xx. The success path needs a real delivered code, which is
  *     impossible while the mail channel is down (WH-API-011), so only the
@@ -82,17 +82,19 @@ test(localizedTitle("【鉴权与会话 / API】 WH-API-011 邮箱验证码发�
     });
     expect(bad.status()).toBe(400);
 
-    // Well-formed address → the endpoint is reached and either sends (2xx) or
-    // degrades (5xx) when the mail channel is not configured in this env. It
-    // must never be a 404 (unwired) — that is the real assertion.
+    // Warehouse defaults to Node identity email verification. Its legacy
+    // email-code endpoint explicitly rejects requests when disabled.
     const ok = await ctx.post('/api/v1/public/auth/email/code', {
       data: { email: `e2e-${Date.now()}@example.com` },
     });
-    expect(ok.status()).not.toBe(404);
-    expect(
-      ok.status() < 300 || ok.status() >= 500,
-      `well-formed email accepted (2xx) or degraded (5xx); got ${ok.status()}`,
-    ).toBe(true);
+    const body = await ok.json();
+    if (ok.status() === 403) {
+      expect(body).toMatchObject({ code: 403, message: 'Email login is disabled', data: null });
+    } else {
+      expect(ok.status(), 'Enabled email delivery must succeed').toBe(200);
+      expect(body.code).toBe(0);
+      expect(body.data.expiresAt).toBeGreaterThan(Date.now());
+    }
   } finally {
     await ctx.dispose();
   }
