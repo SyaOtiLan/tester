@@ -633,7 +633,10 @@ def overlay_runtime_configuration(project: str, original: Path, worktree: Path, 
         for service, port in service_ports.items():
             path = worktree / "config" / service / "application.yml"
             if path.is_file():
-                private_yaml_copy(path, path, {"server": {"address": "127.0.0.1", "port": port}})
+                settings = {"websocket": {"port": port}} if service == "server" else {
+                    "server": {"address": "127.0.0.1", "port": port},
+                }
+                private_yaml_copy(path, path, settings)
                 replace_loopback_ports(path, path, ports)
         web_config = worktree / "web/vue.config.js"
         if web_config.is_file():
@@ -742,7 +745,10 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], ware
             "--bind", "127.0.0.1", "--directory", ".tester-catalog",
         ], {}
     if name in SOCIAL_BACKEND_SERVICES:
-        return repo("social"), ["./cmd", "local-start", "platform", "server", "rtc", "web3-identity"], {}
+        web_origin = f"127.0.0.1:{ports['SOCIAL_WEB_URL']}"
+        return repo("social"), ["./cmd", "local-start", "platform", "server", "rtc", "web3-identity"], {
+            "JAVA_TOOL_OPTIONS": f"-Dweb3.auth.expectedDomain={web_origin}",
+        }
     if name == "social-web":
         return repo("social") / "web", ["npm", "run", "serve", "--", "--host", "127.0.0.1", "--port", str(ports["SOCIAL_WEB_URL"])], {}
     if name == "project-api":
@@ -822,12 +828,14 @@ def prepare_dependencies(project: str, repo: Path, services: list[str], runtime:
 def build_for(project: str, repo: Path, stamps: Path, env: dict[str, str]) -> None:
     sha = git(repo, "rev-parse", "HEAD") or "unknown"
     stamp = stamps / f"{project}-{sha}-local-{BUILD_CACHE_SCHEMA}"
-    if stamp.exists():
+    manifest = repo / "public/manifest.json"
+    if stamp.exists() and (project != "project" or manifest.is_file()):
         return
     commands = {
         "router": ["go", "build", "-buildvcs=false", "-o", "build/router", "./cmd/router"],
         "warehouse": ["go", "build", "-buildvcs=false", "-o", "bin/warehouse", "./cmd/warehouse"],
         "node": ["npm", "run", "build"],
+        "project": ["node_modules/.bin/vite", "build", "--", "fromcmd"],
     }
     command = commands.get(project)
     if command and project == "node":
@@ -836,6 +844,8 @@ def build_for(project: str, repo: Path, stamps: Path, env: dict[str, str]) -> No
         subprocess.run(command, cwd=repo, env=npm_env, check=True)
     elif command:
         subprocess.run(command, cwd=repo, env=env, check=True)
+    if project == "project" and not manifest.is_file():
+        raise RuntimeError("Project frontend build did not produce public/manifest.json")
     stamps.mkdir(parents=True, exist_ok=True)
     stamp.write_text("built\n", encoding="utf-8")
 
@@ -928,6 +938,9 @@ def start(args: argparse.Namespace) -> int:
                  if key != "MARKETPLACE_LOCAL_BASE_URL" or "marketplace-static" in services}
     if "node-web" in services:
         overrides["NODE_BASE_URL"] = node_web_origin(ports["NODE_BASE_URL"])
+    if "social" in projects:
+        overrides["SOCIAL_SIWE_DOMAIN"] = urlparse(overrides["SOCIAL_WEB_URL"]).netloc
+        overrides["SOCIAL_RTC_URL"] = overrides["SOCIAL_RTC_PORT"]
     overrides["TEST_ENV"] = "local"
     warehouse_fixture = None
     warehouse_test_env = {}

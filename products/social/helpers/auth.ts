@@ -21,8 +21,8 @@
  *  - SIWE-issued and password-issued JWTs are interchangeable on the platform
  *    (shared JWT secret + user table), so a wallet login can drive the whole
  *    friend/group/message API.
- *  - The active web3-identity profile is `dev`, whose expected SIWE domain is
- *    `localhost:8080`. A mismatched domain yields {code:500,"SIWE域名校验失败"}.
+ *  - Sign with the domain configured on the identity service. Source runs
+ *    derive it from the Social Web origin.
  *
  * Env:
  *  - SOCIAL_BASE_URL      platform backend (8888)
@@ -30,9 +30,6 @@
  */
 import { request, type APIRequestContext } from '@playwright/test';
 import { Wallet } from 'ethers';
-
-/** Expected SIWE domain for the live `dev` web3-identity profile. */
-export const SIWE_DOMAIN = 'localhost:8080';
 
 export interface LoginVO {
   accessToken: string;
@@ -64,8 +61,8 @@ export function buildSiweMessage(opts: {
   uri?: string;
   issuedAt?: string;
 }): string {
-  const domain = opts.domain ?? SIWE_DOMAIN;
-  const uri = opts.uri ?? 'http://localhost:8053';
+  const domain = opts.domain ?? (process.env.SOCIAL_SIWE_DOMAIN?.trim() || 'localhost:8080');
+  const uri = opts.uri ?? (process.env.SOCIAL_WEB_URL?.trim() || 'http://localhost:8053');
   const issuedAt = opts.issuedAt ?? new Date().toISOString();
   return (
     `${domain} wants you to sign in with your Ethereum account:\n` +

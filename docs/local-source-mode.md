@@ -58,6 +58,10 @@ Chat 源码批次在隔离的 Node 数据库登记随机应用 UID 和本轮回�
 
 Marketplace 源码批次运行该版本的 `npm run build`，在回环端口提供生成的技能及工具目录，并校验 HTTP 返回与构建产物一致。部署模式使用 `MARKETPLACE_BASE_URL` 验证发布后的静态目录。
 
+Social 源码批次用本轮 Web 地址设置身份服务的 `web3.auth.expectedDomain`，并将同一个域名交给 SIWE 用例签名。RTC 用例使用启动器分配的 RTC 地址。
+
+Project 源码批次先运行 Project 打包脚本所用的 Vite 构建命令。Laravel 从构建生成的 `public/manifest.json` 加载界面资源。
+
 ## 操作步骤
 
 在 Tester checkout 中先检查依赖：
