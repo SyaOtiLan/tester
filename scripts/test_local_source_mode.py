@@ -440,6 +440,30 @@ class LocalSourceModeTests(unittest.TestCase):
             self.assertNotIn("127.0.0.1:5432/router?", result)
             self.assertEqual(target.stat().st_mode & 0o777, 0o600)
 
+    def test_private_yaml_copy_replaces_list_with_comments_between_entries(self):
+        manager = load_manager()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.yaml"
+            path.write_text(
+                "cors:\n"
+                "  allowed_origins:\n"
+                "    # First origin\n"
+                "    - https://first.example\n"
+                "\n"
+                "    # Second origin\n"
+                "    - https://second.example\n"
+                "  # Applies to all origins\n"
+                "  credentials: true\n"
+            )
+            manager.private_yaml_copy(path, path, {
+                "cors": {"allowed_origins": ["http://127.0.0.1:13020"]},
+            })
+            self.assertEqual(
+                path.read_text(),
+                'cors:\n  allowed_origins: ["http://127.0.0.1:13020"]\n'
+                "  # Applies to all origins\n  credentials: true\n",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

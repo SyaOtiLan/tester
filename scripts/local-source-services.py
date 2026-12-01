@@ -83,8 +83,11 @@ def private_yaml_copy(source: Path, target: Path, updates: dict[str, dict[str, s
             else:
                 value_end = match_at + 1
                 if isinstance(value, list):
-                    while value_end < end and re.match(rf"^{indent}\s*-\s", lines[value_end]):
-                        value_end += 1
+                    for index in range(value_end, end):
+                        if re.match(rf"^{indent}\s*-\s", lines[index]):
+                            value_end = index + 1
+                        elif lines[index].strip() and not lines[index].lstrip().startswith("#"):
+                            break
                 lines[match_at:value_end] = [rendered]
                 end -= value_end - match_at - 1
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
