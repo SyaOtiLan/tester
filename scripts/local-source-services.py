@@ -679,6 +679,41 @@ def service_env(overrides: dict[str, str], extra: dict[str, str] | None = None) 
     return env
 
 
+def mysql_fixture_sql(sql: str) -> None:
+    result = subprocess.run(
+        ["docker", "exec", "-i", "mysql", "sh", "-ec",
+         'MYSQL_PWD="${MYSQL_ROOT_PASSWORD:?}" exec mysql --user=root --batch'],
+        input=sql, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        timeout=30, check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("Could not manage the Project test database in the local mysql container")
+
+
+def create_project_test_database(name: str, port: int) -> dict[str, str]:
+    password = secrets.token_hex(24)
+    mysql_fixture_sql(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4;")
+    try:
+        mysql_fixture_sql(
+            f"CREATE USER '{name}'@'%' IDENTIFIED BY '{password}';"
+            f"GRANT ALL ON `{name}`.* TO '{name}'@'%';"
+        )
+    except Exception:
+        drop_project_test_database(name)
+        raise
+    return {
+        "DB_CONNECTION": "mysql", "DB_HOST": "127.0.0.1", "DB_PORT": str(port),
+        "DB_DATABASE": name, "DB_USERNAME": name, "DB_PASSWORD": password,
+        "DATABASE_URL": "", "DB_SOCKET": "", "CACHE_PREFIX": name, "REDIS_PREFIX": name + "_",
+    }
+
+
+def drop_project_test_database(name: str) -> None:
+    if not re.fullmatch(r"tester_project_e2e_[0-9a-f]{8}", name):
+        raise RuntimeError("Invalid Project test database name")
+    mysql_fixture_sql(f"DROP USER IF EXISTS '{name}'@'%'; DROP DATABASE IF EXISTS `{name}`;")
+
+
 def configure_maven_mirror(runtime: Path, env: dict[str, str]) -> None:
     settings = runtime / "configs/maven-settings.xml"
     settings.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1010,8 +1045,6 @@ def start(args: argparse.Namespace) -> int:
         "project-api", "knowledge-api", "knowledge-web", "orchestrator-api", "orchestrator-web",
     ))}
     services.sort(key=lambda name: order.get(name, 999))
-    if "project-api" in services and os.environ.get("TESTER_LOCAL_ALLOW_DB_MIGRATIONS") != "1":
-        raise RuntimeError("Project local startup applies database migrations; set TESTER_LOCAL_ALLOW_DB_MIGRATIONS=1 only after verifying its database is disposable")
     started: list[dict] = []
     started_groups: set[str] = set()
     env = service_env(overrides)
@@ -1025,6 +1058,7 @@ def start(args: argparse.Namespace) -> int:
     warehouse_s3_master_key = base64.b64encode(secrets.token_bytes(32)).decode("ascii") if "warehouse-api" in services else None
     node_test_env = {}
     router_test_env = {}
+    project_test_env = {}
     chat_app_id = str(uuid4()) if "chat" in projects else None
     chat_policy = chat_identity_policy(chat_app_id, overrides) if chat_app_id else None
     try:
@@ -1094,6 +1128,13 @@ def start(args: argparse.Namespace) -> int:
                 callback = project_url + "/api/passport/callback"
                 node_test_database(node_database, node_identity_application_insert_sql(app_id, callback, "project", {}), connect_to_fixture=True)
                 process_env.update({"APP_URL": project_url, "IDENTITY_NODE_URL": overrides["NODE_API_URL"], "IDENTITY_CLIENT_ID": app_id})
+                database = f"tester_project_e2e_{secrets.token_hex(4)}"
+                process_env.update(create_project_test_database(database, service_ports["mysql"]))
+                local_databases.append({"engine": "mysql", "name": database})
+                project_test_env = {
+                    "PROJECT_ADMIN_EMAIL": "tester-admin@e2e.local",
+                    "PROJECT_ADMIN_PASSWORD": "Aa1!" + secrets.token_hex(12),
+                }
             if name == "node-web":
                 build_node_web(cwd, shas["node"], process_env)
             elif project:
@@ -1132,14 +1173,32 @@ def start(args: argparse.Namespace) -> int:
             stream.close()
             started.append({"name": name, "pid": process.pid, "cwd": str(cwd), "command": command, "log": str(log_path)})
             started_groups.add(group)
-            if name in SOCIAL_BACKEND_SERVICES:
+            if name in SOCIAL_BACKEND_SERVICES or name == "project-api":
                 timeout = int(os.environ.get("TESTER_LOCAL_SERVICE_START_TIMEOUT", "300"))
                 if process.wait(timeout=timeout) != 0:
-                    raise RuntimeError(f"Social backend startup failed; see {log_path}")
+                    raise RuntimeError(f"{name} startup failed; see {log_path}")
+            if name in SOCIAL_BACKEND_SERVICES:
                 for key in ("SOCIAL_BASE_URL", "SOCIAL_SERVER_PORT", "SOCIAL_RTC_PORT", "SOCIAL_IDENTITY_URL"):
                     wait_port(overrides[key])
             elif url_key:
                 wait_port(overrides[url_key])
+            if name == "project-api":
+                with (logs / "project-seed.log").open("a", encoding="utf-8") as stream:
+                    # The provisioner writes the initial password to its output.
+                    # Retain migration and seed diagnostics without recording it.
+                    subprocess.run(
+                        ["php", "artisan", "db:seed", "--class=SettingsTableSeeder", "--force"],
+                        cwd=cwd, env=process_env, stdout=stream, stderr=subprocess.STDOUT,
+                        check=True, timeout=60,
+                    )
+                admin = subprocess.run(
+                    ["php", "artisan", "dootask:ensure-admin", "--email=" + project_test_env["PROJECT_ADMIN_EMAIL"],
+                     "--password=" + project_test_env["PROJECT_ADMIN_PASSWORD"]],
+                    cwd=cwd, env=process_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=60, check=False,
+                )
+                if admin.returncode:
+                    raise RuntimeError("Could not provision the Project test administrator")
             if name == "warehouse-api" and warehouse_fixture and database_names.get("warehouse"):
                 seed_warehouse_fixture_user(
                     source_root / "warehouse" / "config.yaml",
@@ -1201,6 +1260,8 @@ def start(args: argparse.Namespace) -> int:
                 stop_node_fixture(args.runtime, database["name"])
             elif database["engine"] == "warehouse-postgres":
                 drop_warehouse_test_database(database["name"], sources["warehouse"])
+            elif database["engine"] == "mysql":
+                drop_project_test_database(database["name"])
         raise
     args.state.write_text(json.dumps({"started": started, "env": overrides, "projects": projects, "local_databases": local_databases, "node_redirect_updates": node_redirect_updates}, indent=2) + "\n", encoding="utf-8")
     source_commits = {project: sha for project, sha in shas.items()}
@@ -1215,7 +1276,8 @@ def start(args: argparse.Namespace) -> int:
     }
     args.manifest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     args.manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    exports = {**overrides, **node_test_env, **router_test_env, **warehouse_test_env, "TESTER_LOCAL_SOURCE_MANIFEST": str(args.manifest)}
+    exports = {**overrides, **node_test_env, **router_test_env, **warehouse_test_env, **project_test_env,
+               "TESTER_LOCAL_SOURCE_MANIFEST": str(args.manifest)}
     args.env_output.write_text("".join(f"export {key}={shlex.quote(value)}\n" for key, value in exports.items()), encoding="utf-8")
     args.env_output.chmod(0o600)
     print(f"Started {len(started)} local source services for {', '.join(projects)}")
@@ -1237,6 +1299,8 @@ def stop(args: argparse.Namespace) -> int:
             stop_node_fixture(args.runtime, database.get("name", ""))
         elif database.get("engine") == "warehouse-postgres":
             drop_warehouse_test_database(database.get("name", ""), Path(database["worktree"]) if database.get("worktree") else None)
+        elif database.get("engine") == "mysql":
+            drop_project_test_database(database["name"])
     args.state.unlink(missing_ok=True)
     args.env_output.unlink(missing_ok=True)
     return 0

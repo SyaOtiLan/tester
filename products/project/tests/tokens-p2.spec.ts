@@ -1,8 +1,8 @@
 /**
  * project — automation token AK/SK auth & UI creation (P2).
  *
- * Covers PJ-123 (token audit log — admin, skipped), PJ-124 (call a restricted
- * API with AK/SK request signing), PJ-125 (create a token in the settings UI
+ * Covers PJ-124 (call a restricted API with AK/SK request signing)
+ * and PJ-125 (create a token in the settings UI
  * and reveal its secret).
  *
  * AK/SK signing (see app/Services/AutomationTokenService.php):
@@ -47,11 +47,6 @@ function signGet(path: string, accessKey: string, secretKey: string): Record<str
 
 test.describe(localizedTitle("【自动化访问令牌】项目自动化代币 AK/SK 和 UI (P2)（project automation tokens AK/SK & UI (P2)）", "project automation tokens AK/SK & UI (P2)"), () => {
   test.skip(!baseURL, 'PROJECT_BASE_URL not configured');
-
-  // PJ-123 令牌审计记录
-  test(localizedTitle("【自动化访问令牌 / API】 PJ-123 令牌审计记录", "PJ-123 automation token audit log"), async () => {
-    test.skip(true, 'token/admin/audits requires identity("admin"); the site admin account is captcha-locked and cannot be driven with a throwaway user.');
-  });
 
   // PJ-124 使用 AK/SK 头鉴权调用受限接口
   test(localizedTitle("【自动化访问令牌 / API】 PJ-124 使用 AK/SK 头鉴权调用受限接口", "PJ-124 a signed AK/SK request reaches a scoped API; bad/absent signatures are rejected"), async () => {
