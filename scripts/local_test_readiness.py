@@ -125,6 +125,8 @@ def plan(
     services = []
     for name in service_names:
         definition = config["services"][name]
+        if not local_source and definition.get("kind") == "source-only":
+            continue
         url_key = definition.get("url_key")
         value = env.get(url_key, "") if url_key else ""
         if url_key and value:

@@ -40,6 +40,7 @@ DEFAULT_PORTS = {
     "ROUTER_BASE_URL": 3011, "ROUTER_WEB_URL": 5181,
     "WAREHOUSE_BASE_URL": 5125, "WAREHOUSE_WEBDAV_URL": 6065, "WAREHOUSE_ADMIN_URL": 6066,
     "CHAT_BASE_URL": 3020,
+    "MARKETPLACE_LOCAL_BASE_URL": 5080,
     "SOCIAL_BASE_URL": 8888, "SOCIAL_WEB_URL": 8053, "SOCIAL_IDENTITY_URL": 8901,
     "SOCIAL_SERVER_PORT": 8878, "SOCIAL_RTC_PORT": 8890,
     "PROJECT_BASE_URL": 2222,
@@ -735,6 +736,11 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], ware
             "node_modules/.bin/next", "dev", "--webpack", "--hostname", "127.0.0.1",
             "--port", str(ports["CHAT_BASE_URL"]),
         ], {"PORT": str(ports["CHAT_BASE_URL"])}
+    if name == "marketplace-static":
+        return repo("marketplace"), [
+            sys.executable, "-m", "http.server", str(ports["MARKETPLACE_LOCAL_BASE_URL"]),
+            "--bind", "127.0.0.1", "--directory", ".tester-catalog",
+        ], {}
     if name in SOCIAL_BACKEND_SERVICES:
         return repo("social"), ["./cmd", "local-start", "platform", "server", "rtc", "web3-identity"], {}
     if name == "social-web":
@@ -918,7 +924,8 @@ def start(args: argparse.Namespace) -> int:
         sources[project] = source_checkout(project, source_root, worktree_root, fetched[project], ports, database_names)
         shas[project] = fetched[project]
 
-    overrides = {key: f"http://127.0.0.1:{value}" for key, value in ports.items()}
+    overrides = {key: f"http://127.0.0.1:{value}" for key, value in ports.items()
+                 if key != "MARKETPLACE_LOCAL_BASE_URL" or "marketplace-static" in services}
     if "node-web" in services:
         overrides["NODE_BASE_URL"] = node_web_origin(ports["NODE_BASE_URL"])
     overrides["TEST_ENV"] = "local"
@@ -1054,6 +1061,14 @@ def start(args: argparse.Namespace) -> int:
                     )
                 finally:
                     skill_log.close()
+            if name == "marketplace-static":
+                with (logs / "marketplace-build.log").open("a", encoding="utf-8") as stream:
+                    subprocess.run(["npm", "run", "build"], cwd=cwd, env=process_env,
+                                   stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=60)
+                for name_in_catalog in ("index.json", "packages.json", "tools/index.json", "tools/packages.json"):
+                    public_file = cwd / ".tester-catalog" / name_in_catalog
+                    public_file.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(cwd / name_in_catalog, public_file)
             url_key = config["services"].get(name, {}).get("url_key")
             log_path = logs / f"{name}.log"
             stream = log_path.open("a", encoding="utf-8")

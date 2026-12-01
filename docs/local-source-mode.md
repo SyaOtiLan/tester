@@ -56,6 +56,8 @@ Orchestrator 源码批次会从本轮 Node API 下载公开的 issuer metadata �
 
 Chat 源码批次在隔离的 Node 数据库登记随机应用 UID 和本轮回调地址，并按本轮 Router 与 Warehouse 地址签发 UCAN。启动器更新两个后端的私有工作树配置，并让 Warehouse 接受本轮 Chat 的浏览器来源。钱包登录用例验证真实授权码兑换和工作区初始化。调用实际模型的用例仍需要可用的模型、路由和账号额度。
 
+Marketplace 源码批次运行该版本的 `npm run build`，在回环端口提供生成的技能及工具目录，并校验 HTTP 返回与构建产物一致。部署模式使用 `MARKETPLACE_BASE_URL` 验证发布后的静态目录。
+
 ## 操作步骤
 
 在 Tester checkout 中先检查依赖：

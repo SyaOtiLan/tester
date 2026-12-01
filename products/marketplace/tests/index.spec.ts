@@ -2,13 +2,15 @@
  * marketplace — no live service required.
  *
  * Env vars consumed:
- *   - MARKETPLACE_BASE_URL (optional; if empty, tests read filesystem)
+ *   - MARKETPLACE_LOCAL_BASE_URL (set by the local-source launcher)
+ *   - MARKETPLACE_BASE_URL (published static catalog)
  *   - MARKETPLACE_REPO_PATH (default: ../marketplace)
  */
 import { localizedTitle } from '../../../shared/title';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { test, expect, hasEnv } from '../fixtures';
+import { test, expect } from '../fixtures';
+import { catalogBaseURL } from './helpers';
 
 interface CatalogEntry {
   id: string;
@@ -58,11 +60,12 @@ test(localizedTitle("【索引与数据校验 / DATA】 packages.json 格式良�
 });
 
 test(localizedTitle("【索引与数据校验 / API】 MP-API-001 静态索引返回 2xx 与条目列表", "MP-API-001 static index returns 2xx and a catalog"), async ({ request }) => {
-  test.skip(!hasEnv('MARKETPLACE_BASE_URL'), 'MARKETPLACE_BASE_URL not set');
-  const baseURL = process.env['MARKETPLACE_BASE_URL']!;
-  const res = await request.get(`${baseURL.replace(/\/$/, '')}/index.json`);
+  const baseURL = catalogBaseURL();
+  test.skip(!baseURL, 'No Marketplace catalog endpoint is configured');
+  const res = await request.get(`${baseURL}/index.json`);
   expect(res.ok()).toBe(true);
   const catalog = await res.json();
   expect(Array.isArray(catalog)).toBe(true);
   expect(catalog.length).toBeGreaterThan(0);
+  if (process.env.MARKETPLACE_LOCAL_BASE_URL) expect(catalog).toEqual(readIndexJson());
 });

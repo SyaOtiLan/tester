@@ -21,7 +21,7 @@
     },
     "marketplace": {
       "repositories": ["marketplace"],
-      "services": []
+      "services": ["marketplace-static"]
     },
     "wallet": {
       "repositories": ["wallet", "node", "router", "warehouse"],
@@ -87,6 +87,7 @@
     "warehouse-admin": {"url_key": "WAREHOUSE_ADMIN_URL", "default_port": 6066},
     "warehouse-web": {"url_key": "WAREHOUSE_BASE_URL", "default_port": 5125},
     "chat-web": {"url_key": "CHAT_BASE_URL", "default_port": 3020},
+    "marketplace-static": {"url_key": "MARKETPLACE_LOCAL_BASE_URL", "default_port": 5080, "kind": "source-only"},
     "social-platform": {"url_key": "SOCIAL_BASE_URL", "default_port": 8888},
     "social-server": {"port": 8878, "kind": "product-service"},
     "social-rtc": {"port": 8890, "kind": "product-service"},
