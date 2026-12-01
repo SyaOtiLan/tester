@@ -102,6 +102,11 @@ async function verifyIdentityCredentials(presentation, issuerUrl) {
   if (!response.ok) fail('wallet account credential status unavailable')
   const status = await response.json()
   if (status.code !== 0 || status.data?.issuer !== expectedIssuer || credentialIds.some(id => status.data?.statuses?.[id] !== 'active')) fail('identity credential is not active')
+  return {
+    username: verified.get('UsernameCredential').username.trim(),
+    email: verified.get('EmailCredential').email.trim(),
+    wallet_address: walletCredential.address,
+  }
 }
 
 try {
@@ -134,8 +139,11 @@ try {
   const authController = controller(document, proof.verificationMethod, 'authentication')
   const { proof: ignoredProof, ...unsignedPresentation } = presentation
   verifyProof(authController.publicKey, proof.proofValue, unsignedPresentation)
-  await verifyIdentityCredentials(presentation, issuerUrl)
-  process.stdout.write(JSON.stringify({ did: presentation.holder }))
+  const profile = await verifyIdentityCredentials(presentation, issuerUrl)
+  process.stdout.write(JSON.stringify({
+    did: presentation.holder,
+    ...profile,
+  }))
 } catch (error) {
   process.stderr.write(`Wallet identity presentation verification failed: ${error instanceof Error ? error.message : 'invalid identity data'}\n`)
   process.exitCode = 1

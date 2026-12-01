@@ -76,7 +76,12 @@ async function verify(value, audience = unsigned.audience, nonce = unsigned.nonc
 try {
   const valid = await verify(presentation)
   assert.equal(valid.status, 0, valid.stderr)
-  assert.deepEqual(JSON.parse(valid.stdout), { did })
+  assert.deepEqual(JSON.parse(valid.stdout), {
+    did,
+    username: 'tester-user',
+    email: 'tester@example.test',
+    wallet_address: credentialClaims[0].vc.credentialSubject.address,
+  })
   const refreshedDocument = structuredClone(document)
   refreshedDocument.proof.created = new Date(Date.now() + 1000).toISOString()
   const { proof: ignoredDocumentProof, ...unsignedRefreshedDocument } = refreshedDocument
@@ -86,7 +91,12 @@ try {
   represented.proof.proofValue = b64(sign(null, Buffer.from(canonical(unsignedRepresentation)), identityKeys.privateKey))
   const refreshedProofResult = await verify(represented)
   assert.equal(refreshedProofResult.status, 0, refreshedProofResult.stderr)
-  assert.deepEqual(JSON.parse(refreshedProofResult.stdout), { did })
+  assert.deepEqual(JSON.parse(refreshedProofResult.stdout), {
+    did,
+    username: 'tester-user',
+    email: 'tester@example.test',
+    wallet_address: credentialClaims[0].vc.credentialSubject.address,
+  })
   assert.notEqual((await verify(presentation, unsigned.audience, 'wrong-challenge')).status, 0)
   const forged = structuredClone(presentation)
   forged.proof.proofValue = b64(Buffer.alloc(64))

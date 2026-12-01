@@ -20,6 +20,7 @@
           <a href="/report/">报告中心</a>
           <a href="cases">用例脑图</a>
           <a href="architecture">依赖关系</a>
+          <a href="/user" id="account-link" class="account-link">用户中心</a>
         </nav>
       </header>
 
@@ -28,10 +29,6 @@
           <p class="eyebrow">YEYING COMMUNITY / QUALITY GATE</p>
           <h1>质量控制台</h1>
           <p class="muted">检查最近结果、跟踪运行队列，按需验证社区服务。</p>
-        </div>
-        <div class="session" id="session-bar" hidden>
-          <div><span class="session-label">已登录</span><span id="identity" class="identity"></span></div>
-          <button id="logout" class="button button-quiet">退出</button>
         </div>
       </section>
 
@@ -97,25 +94,6 @@
         </section>
 
         <section class="lower-grid">
-          <article id="admin-tools" class="admin-panel" hidden>
-            <div class="section-heading"><div><p class="eyebrow">ACCESS</p><h2>成员授权</h2></div><button id="users-toggle" class="button button-quiet">管理成员</button></div>
-            <section id="user-panel" hidden><p class="muted">完成钱包身份登录申请的成员会列在这里。</p><div id="user-list"></div></section>
-            <details id="analysis-tokens">
-              <summary>Skill 分析 Token</summary>
-              <form id="analysis-token-form">
-                <label>名称 <input name="label" required maxlength="80" placeholder="例如质量周报"></label>
-                <label>有效天数 <input name="days" type="number" min="1" max="90" value="30" required></label>
-                <button class="button button-quiet" type="submit">生成 Token</button>
-              </form>
-              <p id="analysis-token-status" role="status"></p>
-              <div id="analysis-token-secret" hidden>
-                <label for="analysis-token-value">Token 仅本次显示</label>
-                <input id="analysis-token-value" type="password" readonly autocomplete="off" spellcheck="false">
-                <button id="analysis-token-copy" class="button button-quiet" type="button">复制 Token</button>
-              </div>
-              <div id="analysis-token-list"></div>
-            </details>
-          </article>
           <article class="history-panel">
             <div class="section-heading"><div><p class="eyebrow">RECENT RUNS</p><h2>最近运行</h2></div><a href="/report/" class="text-link">全部报告</a></div>
             <div id="history-list"></div>
@@ -123,6 +101,7 @@
         </section>
       </section>
     </main>
+    <script type="module" src="./assets/session.js"></script>
     <script src="./web3-bs.js" vite-ignore></script>
     <script type="module" src="./assets/control.js"></script>
   </body>
