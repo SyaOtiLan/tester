@@ -29,9 +29,11 @@ export const liveTest = test.extend<{ liveConversation: LiveConversation }>({
         });
         expect(catalog.ok(), 'Router model catalog HTTP ' + catalog.status()).toBe(true);
         const modelsForToken = (await catalog.json()).data as { id: string; supported_endpoints?: string[] }[];
-        expect(modelsForToken.some(({ id, supported_endpoints }) =>
-          id === model && Boolean(supported_endpoints?.length),
-        ), 'Router advertises the personal model and its supported endpoints').toBe(true);
+        const advertisedModel = modelsForToken.find(({ id }) => id === model);
+        expect(
+          Boolean(advertisedModel && advertisedModel.supported_endpoints?.length),
+          `Router model catalog entries=${modelsForToken.length}, matchingModel=${Boolean(advertisedModel)}, supportedEndpointCount=${advertisedModel?.supported_endpoints?.length ?? 0}`,
+        ).toBe(true);
         await loginWithWallet(chatWallet);
         await openRoute(page, `/router?${new URLSearchParams({ token: token.key })}`);
         await expect.poll(() => new URL(page.url()).hash === '#/router', {

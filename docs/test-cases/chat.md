@@ -922,7 +922,7 @@
 ### CH-092 ShareGPT 分享导出
 - 优先级:P2
 - 类型:E2E
-- 状态:⬜ 待实现
+- 状态:✅ 已实现 — products/chat/tests/export-share.spec.ts
 - 前置条件:会话含消息
 - 步骤:
   1. 触发 ShareGPT 分享
