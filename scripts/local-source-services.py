@@ -46,6 +46,7 @@ DEFAULT_PORTS = {
     "ORCHESTRATOR_API_URL": 3900, "ORCHESTRATOR_BASE_URL": 5174,
 }
 MIDDLEWARE_NAMES = {"postgresql", "redis", "mysql", "mailpit"}
+SOCIAL_BACKEND_SERVICES = {"social-platform", "social-server", "social-rtc", "social-identity"}
 BUILD_CACHE_SCHEMA = "1"
 
 
@@ -675,7 +676,7 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], ware
             "node_modules/.bin/next", "dev", "--webpack", "--hostname", "127.0.0.1",
             "--port", str(ports["CHAT_BASE_URL"]),
         ], {"PORT": str(ports["CHAT_BASE_URL"])}
-    if name in {"social-platform", "social-server", "social-rtc", "social-identity"}:
+    if name in SOCIAL_BACKEND_SERVICES:
         return repo("social"), ["./cmd", "local-start", "platform", "server", "rtc", "web3-identity"], {}
     if name == "social-web":
         return repo("social") / "web", ["npm", "run", "serve", "--", "--host", "127.0.0.1", "--port", str(ports["SOCIAL_WEB_URL"])], {}
@@ -955,7 +956,7 @@ def start(args: argparse.Namespace) -> int:
             if name in middleware_names:
                 continue
             group = name.split("-", 1)[0]
-            if group == "social" and group in started_groups:
+            if name in SOCIAL_BACKEND_SERVICES and group in started_groups:
                 continue
             if name in {"warehouse-webdav", "warehouse-admin"} and "warehouse" in started_groups:
                 continue
@@ -1000,7 +1001,13 @@ def start(args: argparse.Namespace) -> int:
             stream.close()
             started.append({"name": name, "pid": process.pid, "cwd": str(cwd), "command": command, "log": str(log_path)})
             started_groups.add(group)
-            if url_key:
+            if name in SOCIAL_BACKEND_SERVICES:
+                timeout = int(os.environ.get("TESTER_LOCAL_SERVICE_START_TIMEOUT", "300"))
+                if process.wait(timeout=timeout) != 0:
+                    raise RuntimeError(f"Social backend startup failed; see {log_path}")
+                for key in ("SOCIAL_BASE_URL", "SOCIAL_SERVER_PORT", "SOCIAL_RTC_PORT", "SOCIAL_IDENTITY_URL"):
+                    wait_port(overrides[key])
+            elif url_key:
                 wait_port(overrides[url_key])
             if name == "warehouse-api" and warehouse_fixture and database_names.get("warehouse"):
                 seed_warehouse_fixture_user(
