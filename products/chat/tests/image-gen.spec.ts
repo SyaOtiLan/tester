@@ -8,17 +8,13 @@
  * /sd-new → /sd redirect (CH-086), and the history list (CH-087) are real UI.
  */
 import { localizedTitle } from '../../../shared/title';
-import { test, expect, baseURLFor } from '../fixtures';
-import { loginOrSkip, openRoute } from '../helpers/auth';
-
-function skipNoService() {
-  test.skip(!baseURLFor('chat'), 'CHAT_BASE_URL not configured');
-}
+import { test, expect } from '../fixtures';
+import { loginWithWallet, openRoute } from '../helpers/chat-auth';
 
 // CH-084 — image generation page renders its panel.
-test(localizedTitle("【图像生成(Sd) / UI】 CH-084 进入图像生成页 /sd", "CH-084 image generation page renders"), async ({ page }) => {
-  skipNoService();
-  await loginOrSkip(page);
+test(localizedTitle("【图像生成(Sd) / UI】 CH-084 进入图像生成页 /sd", "CH-084 image generation page renders"), async ({ chatWallet }) => {
+  const { page } = chatWallet;
+  await loginWithWallet(chatWallet);
   await openRoute(page, '/sd');
   await expect(page.getByText('AI Images', { exact: true }).first()).toBeVisible({
     timeout: 10_000,
@@ -26,9 +22,9 @@ test(localizedTitle("【图像生成(Sd) / UI】 CH-084 进入图像生成页 /s
 });
 
 // CH-085 — submit a prompt to generate an image.
-test(localizedTitle("【图像生成(Sd) / E2E】 CH-085 提交提示词生成图片", "CH-085 submit prompt generates an image"), async ({ page }) => {
-  skipNoService();
-  await loginOrSkip(page);
+test(localizedTitle("【图像生成(Sd) / E2E】 CH-085 提交提示词生成图片", "CH-085 submit prompt generates an image"), async ({ chatWallet }) => {
+  const { page } = chatWallet;
+  await loginWithWallet(chatWallet);
   await openRoute(page, '/sd');
   await expect(page.getByText('AI Images', { exact: true }).first()).toBeVisible({
     timeout: 10_000,
@@ -43,22 +39,17 @@ test(localizedTitle("【图像生成(Sd) / E2E】 CH-085 提交提示词生成�
 });
 
 // CH-086 — /sd-new redirects to /sd.
-test(localizedTitle("【图像生成(Sd) / UI】 CH-086 /sd-new 重定向到 /sd", "CH-086 sd-new redirects to sd"), async ({ page }) => {
-  skipNoService();
-  await loginOrSkip(page);
-  await openRoute(page, '/sd-new', { pin: false });
-  await expect
-    .poll(async () => page.evaluate(() => window.location.hash), { timeout: 8_000 })
-    .toContain('/sd');
-  // And not stuck on /sd-new.
-  const hash = await page.evaluate(() => window.location.hash);
-  expect(hash).not.toContain('sd-new');
+test(localizedTitle("【图像生成(Sd) / UI】 CH-086 /sd-new 重定向到 /sd", "CH-086 sd-new redirects to sd"), async ({ chatWallet }) => {
+  const { page } = chatWallet;
+  await loginWithWallet(chatWallet);
+  await openRoute(page, '/sd-new');
+  await expect(page).toHaveURL(/#\/sd(?:\?|$)/);
 });
 
 // CH-087 — image generation history list is present (records or empty state).
-test(localizedTitle("【图像生成(Sd) / UI】 CH-087 图像生成历史列表", "CH-087 image history list renders"), async ({ page }) => {
-  skipNoService();
-  await loginOrSkip(page);
+test(localizedTitle("【图像生成(Sd) / UI】 CH-087 图像生成历史列表", "CH-087 image history list renders"), async ({ chatWallet }) => {
+  const { page } = chatWallet;
+  await loginWithWallet(chatWallet);
   await openRoute(page, '/sd');
   await expect(page.getByText('AI Images', { exact: true }).first()).toBeVisible({
     timeout: 10_000,

@@ -14,11 +14,11 @@ function skipIfNoService() {
 // CH-008 — unauthenticated protected routes redirect to /auth?redirect=<path>.
 test(localizedTitle("【鉴权与登录准入 / E2E】 CH-008 未登录访问受保护路由重定向到 /auth", "CH-008 unauth protected route redirects to /auth"), async ({ page }) => {
   skipIfNoService();
+  test.slow(); // The first request can compile the application in local source mode.
   for (const target of ['/#/chat', '/#/settings']) {
-    await page.goto(target);
-    await expect
-      .poll(() => page.url(), { timeout: 10_000 })
-      .toMatch(/#\/auth\?redirect=/);
+    await page.goto(target, { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/#\/auth\?redirect=/, { timeout: 20_000 });
+    expect(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('redirect')).toBe(target.slice(2));
   }
 });
 

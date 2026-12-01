@@ -16,11 +16,15 @@ export async function loginWithWallet({ page, waitForApproval }: ChatWallet) {
       new URL(response.url()).pathname === '/api/v1/public/identity/authorize/exchange'),
     approval.locator('#approveConnect').click(),
   ]);
-  expect(exchange.ok(), 'Node exchanges the wallet authorization code').toBe(true);
+  expect(exchange.ok(), `Node exchanges the wallet authorization code (HTTP ${exchange.status()})`).toBe(true);
   await waitForSidebar(page);
   return exchange.json();
 }
 
 export async function waitForSidebar(page: Page): Promise<void> {
   await expect(page.locator(SIDEBAR).first()).toBeVisible({ timeout: 30_000 });
+}
+
+export async function openRoute(page: Page, route: string): Promise<void> {
+  await page.goto(new URL(`/#${route}`, page.url()).href);
 }
