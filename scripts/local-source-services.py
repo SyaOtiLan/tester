@@ -47,7 +47,7 @@ DEFAULT_PORTS = {
     "KNOWLEDGE_API_URL": 8000, "KNOWLEDGE_BASE_URL": 5113,
     "ORCHESTRATOR_API_URL": 3900, "ORCHESTRATOR_BASE_URL": 5174,
 }
-MIDDLEWARE_NAMES = {"postgresql", "redis", "mysql", "mailpit"}
+MIDDLEWARE_NAMES = {"postgresql", "redis", "mysql", "mailpit", "minio"}
 SOCIAL_BACKEND_SERVICES = {"social-platform", "social-server", "social-rtc", "social-identity"}
 BUILD_CACHE_SCHEMA = "1"
 
@@ -247,7 +247,10 @@ def node_test_database(database: str, sql: str, *, connect_to_fixture: bool = Fa
         raise RuntimeError("isolated Node database operation failed")
 
 
-def start_node_fixture(repository: Path, original: Path, runtime: Path, database: str) -> tuple[Path, str]:
+def start_node_fixture(
+    repository: Path, original: Path, runtime: Path, database: str,
+    chat_policy: dict[str, list[dict[str, str]]] | None = None,
+) -> tuple[Path, str]:
     fixture = runtime / "node-fixtures" / database
     fixture.mkdir(parents=True, mode=0o700)
     try:
@@ -269,11 +272,18 @@ def start_node_fixture(repository: Path, original: Path, runtime: Path, database
             "database": {"database": database},
             "secrets": {"file": str(fixture / "secrets.enc.json"), "passwordFile": str(fixture / "password")},
             "audit": {"approvers": [], "requiredApprovals": 1},
+            "chatPolicy": chat_policy,
         }
         config.write_text(
             "const source = require(" + json.dumps(str(repository / "config.js")) + ");\n"
             "const overrides = " + json.dumps(overrides) + ";\n"
+            "const ucan = source.issuer?.ucan;\n"
+            "const parse = value => typeof value === 'string' ? JSON.parse(value || 'null') : value;\n"
+            "const policy = overrides.chatPolicy && { ...ucan, "
+            "allowedAudiences: [...new Set([...(parse(ucan?.allowedAudiences) || []), ...Object.keys(overrides.chatPolicy)])], "
+            "allowedCapabilitiesByAudience: { ...parse(ucan?.allowedCapabilitiesByAudience), ...overrides.chatPolicy } };\n"
             "module.exports = { ...source, "
+            "issuer: policy ? { ...source.issuer, ucan: policy } : source.issuer, "
             "database: { ...source.database, ...overrides.database }, "
             "secrets: { ...source.secrets, ...overrides.secrets }, "
             "audit: { ...source.audit, ...overrides.audit } };\n",
@@ -379,23 +389,25 @@ def node_identity_application_insert_sql(app_id: str, callback_url: str, product
     return f"INSERT INTO node.applications ({columns}) VALUES ({', '.join(values)})"
 
 
-def configure_chat_identity(database: str, urls: dict[str, str]) -> dict[str, str]:
-    app_id = str(uuid4())
-    callback_url = urls["CHAT_BASE_URL"] + "/central-ucan-callback.html"
+def chat_identity_policy(app_id: str, urls: dict[str, str]) -> dict[str, list[dict[str, str]]]:
     capability = f"app:all:{app_id}"
     router_url = urls["ROUTER_BASE_URL"]
     warehouse_url = urls["WAREHOUSE_WEBDAV_URL"]
-    policy = {
+    return {
         f"did:web:{urlparse(router_url).netloc}": [{"with": capability, "can": "invoke"}],
         f"did:web:{urlparse(warehouse_url).netloc}": [{"with": capability, "can": action} for action in ("read", "write")],
     }
+
+
+def configure_chat_identity(database: str, urls: dict[str, str], app_id: str, policy: dict) -> dict[str, str]:
+    callback_url = urls["CHAT_BASE_URL"] + "/central-ucan-callback.html"
     node_test_database(database, node_identity_application_insert_sql(app_id, callback_url, "chat", policy), connect_to_fixture=True)
     return {
         "CHAT_APPLICATION_UID": app_id,
         "CENTRAL_UCAN_AUTH_BASE_URL": urls["NODE_API_URL"],
         "CENTRAL_UCAN_REDIRECT_URI": callback_url,
-        "ROUTER_BACKEND_URL": router_url,
-        "WEBDAV_BACKEND_BASE_URL": warehouse_url,
+        "ROUTER_BACKEND_URL": urls["ROUTER_BASE_URL"],
+        "WEBDAV_BACKEND_BASE_URL": urls["WAREHOUSE_WEBDAV_URL"],
     }
 
 
@@ -988,7 +1000,7 @@ def start(args: argparse.Namespace) -> int:
     logs.mkdir(parents=True, exist_ok=True, mode=0o700)
     stamps = args.runtime / "build-stamps"
     order = {name: index for index, name in enumerate((
-        "postgresql", "redis", "mysql", "mailpit",
+        "postgresql", "redis", "mysql", "mailpit", "minio",
         "node-api", "node-web", "router-api", "router-web",
         "warehouse-api", "warehouse-webdav", "warehouse-admin", "warehouse-web",
         "chat-web", "social-platform", "social-server", "social-rtc", "social-identity", "social-web",
@@ -1010,10 +1022,14 @@ def start(args: argparse.Namespace) -> int:
     warehouse_s3_master_key = base64.b64encode(secrets.token_bytes(32)).decode("ascii") if "warehouse-api" in services else None
     node_test_env = {}
     router_test_env = {}
+    chat_app_id = str(uuid4()) if "chat" in projects else None
+    chat_policy = chat_identity_policy(chat_app_id, overrides) if chat_app_id else None
     try:
         if should_create_node_fixture(services):
             node_database = f"tester_node_e2e_{secrets.token_hex(8)}"
-            node_config, admin_key = start_node_fixture(sources["node"], source_root / "node", args.runtime, node_database)
+            node_config, admin_key = start_node_fixture(
+                sources["node"], source_root / "node", args.runtime, node_database, chat_policy,
+            )
             local_databases.append({"engine": "node-postgres", "name": node_database})
             node_test_env = {"NODE_TEST_DATABASE": node_database, "NODE_TEST_ADMIN_PRIVATE_KEY": admin_key}
 
@@ -1089,7 +1105,7 @@ def start(args: argparse.Namespace) -> int:
                         cwd=cwd, env=process_env, stdout=stream, stderr=subprocess.STDOUT, check=True,
                     )
             if name == "chat-web":
-                process_env.update(configure_chat_identity(node_database, overrides))
+                process_env.update(configure_chat_identity(node_database, overrides, chat_app_id, chat_policy))
                 skill_log = (logs / "chat-skill-build.log").open("a", encoding="utf-8")
                 try:
                     subprocess.run(

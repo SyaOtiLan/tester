@@ -54,11 +54,11 @@ Book 源码批次会为 `reader/` 安装依赖，并校验 VitePress 生成的�
 
 Orchestrator 源码批次会从本轮 Node API 下载公开的 issuer metadata 和 JWKS，在批次私有目录生成信任包。启动器使用 `orchestrator-init-db` 对批次专用的 SQLite 数据库应用迁移。登录用例使用真实钱包扩展，通过 Mailpit 接收本轮 Node 发送的验证码，并由 Orchestrator 校验钱包出示的身份凭证。Project 和 Social 使用环境中已配置的数据库，启动前须确认库用途、账号和迁移状态。
 
-Chat 源码批次在隔离的 Node 数据库登记随机应用 UID 和本轮回调地址，并按本轮 Router 与 Warehouse 地址签发 UCAN。启动器更新两个后端的私有工作树配置，并让 Warehouse 接受本轮 Chat 的浏览器来源。钱包登录用例验证真实授权码兑换和工作区初始化。调用实际模型的用例仍需要可用的模型、路由和账号额度。
+Chat 源码批次在隔离的 Node 数据库登记随机应用 UID 和本轮回调地址。启动器为该应用在本轮 Node 签发配置中加入 Router 的调用权限和 Warehouse 的读写权限，并让两个后端信任本轮签发者。Warehouse 同时接受本轮 Chat 的浏览器来源。钱包登录用例验证真实授权码兑换和工作区初始化。调用实际模型的用例仍需要可用的模型、路由和账号额度。
 
 Marketplace 源码批次运行该版本的 `npm run build`，在回环端口提供生成的技能及工具目录，并校验 HTTP 返回与构建产物一致。部署模式使用 `MARKETPLACE_BASE_URL` 验证发布后的静态目录。
 
-Social 源码批次用本轮 Web 地址设置身份服务的 `web3.auth.expectedDomain`，并将同一个域名交给 SIWE 用例签名。RTC 用例使用启动器分配的 RTC 地址。
+Social 源码批次用本轮 Web 地址设置身份服务的 `web3.auth.expectedDomain`，并将同一个域名交给 SIWE 用例签名。RTC 用例使用启动器分配的 RTC 地址。上传用例使用本机 MinIO（默认端口 9000）。在 Social 源码目录的私有 `config/platform/application-dev.yml` 中配置专用测试桶和仅限该桶的读写凭证，并让测试浏览器能够通过配置中的 `minio.domain` 下载测试对象。启动器把该配置复制到受管理的运行目录。
 
 Project 源码批次先运行 Project 打包脚本所用的 Vite 构建命令。Laravel 从构建生成的 `public/manifest.json` 加载界面资源。
 
