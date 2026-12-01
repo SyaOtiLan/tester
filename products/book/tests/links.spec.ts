@@ -1,10 +1,5 @@
 /**
  * book — 链接完整性 / 死链 (BK-DATA-007, 008, 009, 010, 011, 012, 013).
- *
- * BK-DATA-009 and BK-DATA-012 catch a REAL pre-existing defect in the book
- * repo (agent/README.md hard-codes an absolute SUMMARY path missing the
- * `opensource/` segment). They are marked test.fixme so the runner stays green
- * while the defect is honestly recorded — do NOT weaken them to pass.
  */
 import { localizedTitle } from '../../../shared/title';
 import { existsSync } from 'node:fs';
@@ -49,20 +44,13 @@ test(
   },
 );
 
-// BK-DATA-009 — REAL DEFECT (see fixme reason)
+// BK-DATA-009
 test(
   localizedTitle(
     '【链接完整性(死链) / DATA】 BK-DATA-009 agent/README.md 内 SUMMARY 链接指向的路径存在',
     'BK-DATA-009 agent/README.md SUMMARY link target exists',
   ),
   () => {
-    test.fixme(
-      true,
-      'REAL DEFECT in book repo: agent/README.md line 26 links [SUMMARY.md]' +
-        '(/Users/liuxin2/Workspace/books/agent/SUMMARY.md) — an absolute path missing the ' +
-        '"opensource/" segment, so it points at a nonexistent file (dead link). Fix: use ' +
-        'relative ./SUMMARY.md. Kept as fixme so the suite stays green while recording the defect.',
-    );
     const text = readText('agent/README.md');
     const link = parseLinks(text).find((l) => /SUMMARY\.md/.test(l.url));
     expect(link).toBeDefined();
@@ -122,20 +110,13 @@ test(
   },
 );
 
-// BK-DATA-012 — REAL DEFECT (same root cause as BK-DATA-009)
+// BK-DATA-012
 test(
   localizedTitle(
     '【链接完整性(死链) / DATA】 BK-DATA-012 全仓库站内 .md 链接全量死链扫描',
     'BK-DATA-012 repo-wide internal .md link scan finds no dead links',
   ),
   () => {
-    test.fixme(
-      true,
-      'REAL DEFECT in book repo: repo-wide scan finds exactly one dead link — ' +
-        'agent/README.md -> /Users/liuxin2/Workspace/books/agent/SUMMARY.md (absolute path ' +
-        'missing "opensource/"). Same root cause as BK-DATA-009. Kept as fixme so the suite ' +
-        'stays green while recording the defect; all other ~1000 internal links resolve.',
-    );
     const dead: string[] = [];
     for (const file of allMarkdown()) {
       const text = readText(file.slice(abs('.').length + 1));
