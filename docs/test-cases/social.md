@@ -816,8 +816,8 @@
 - 前置条件:已认证会话,已选中一个好友会话(存在好友)
 - 步骤:
   1. 在 `ChatInput` contenteditable 输入框输入文本
-  2. 回车发送(`POST /message/private/send`)
-- 预期结果:消息气泡出现在 `ChatBox` 中,内容与发送一致
+  2. 点击“发送”，检查 `POST /message/private/send` 的响应。
+- 预期结果:服务返回消息 ID，响应内容和页面上的消息气泡均与输入一致。
 
 ### SO-UI-018 发送图片/文件/语音消息
 - 优先级:P1
