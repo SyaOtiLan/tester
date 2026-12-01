@@ -930,20 +930,8 @@
 
 ---
 
-## 待实现说明与真实缺陷(2026-09-17)
+## 源码测试依赖
 
-本轮补齐 64 条(A 组 CH-004..050、B 组 CH-051..092),整套 `--project=chat` 在 `PWWORKERS=2`
-下 **52 通过 / 42 跳过 / 0 失败**(跳过含 LLM key/令牌门槛用例)。真实登录为钱包 SIWE→UCAN,
-无 provider key、Router 未充值时模型目录为空,授权用户落到 `/setup`(挂载侧栏)——即真实预期态,
-通过用例如实断言,未伪造流式回复或成功响应。
-
-**剩余 23 条 ⬜ 及受阻原因**
-- 需真实 LLM 响应但当前无 key 且 Router 未充值(spec 已就绪,有 key 即真跑):CH-030..039、041、042 已按"环境门槛跳过"落地为 ✅;**CH-040** 单列 ⬜:合成模型注入会被重定向回 `/setup`,当前构建无法产生"聊天内上游鉴权报错 UI"。
-- 需可用模型/会话方能构造:CH-019(空目录首页直接进 `/setup`)、CH-023/024/026/028(需就绪文本模型建/选/删技能会话)、CH-044/045/046/050(需模型支撑的会话)。
-- 构建内特性缺失/配置固定,无法复现触发态:**CH-047**(本构建无会话级置顶——Pin 为消息级 `Chat.Actions.Pin`,产品差异)、CH-021(无法强制 `llm.models()` 失败,其优雅返回 `[]` 无错误/重试态)、CH-054/055(`/api/config` `needCode:false`,缺码路径不可达)、CH-056(`HIDE_USER_API_KEY` 关闭)、CH-062/063(访问码/自定义模型、系统提示模板不在本构建设置页,位于技能编辑器)、CH-083(`ENABLE_TOOLS` 开启,工具禁用降级不可复现)。
-- 需外部系统/资源:CH-012(中心化 UCAN 通行证外部授权页 + 回调)、CH-085(无 `STABILITY_API_KEY` + Router 未充值,无法真跑出图)、CH-088/089(导出需含消息会话)、CH-092(ShareGPT 外发 `sharegpt.com`)。
-
-**真实缺陷(诚实断言边界,未弱化、未修改产品仓库)**
-1. **force-static 500**:`app/api/[provider]` 与 `app/api/artifacts` 声明 `dynamic = "force-static"` 却读取请求 → 所有已识别 provider 与 artifacts POST/GET 均 500;仅"未知 provider"(仅读 params)分支正常。CH-051/052/057/058/090/091 因此断言"路由已识别 / 非 404 / 不伪造成功",而非真实完成。
-2. **WebDAV PROPFIND 与文档不符**:webdav 代理放行方法为 MKCOL/GET/HEAD/PUT/DELETE,PROPFIND 返回 403(文档暗示支持)。CH-070 如实断言此边界。
-3. **并发下 WorkspaceSyncError**(健壮性):多个携带登录的用例共享同一钱包账号,并发同步至同一 WebDAV workspace 时 SPA 可能停在"Failed to sync account data. Please retry."。可恢复(helper 点击 Reload 重试 + 登录密集用例 `retries:2`,每次重试换新钱包),非用例失败。
+- `CH-030`、`CH-031`、`CH-033`、`CH-088`、`CH-089` 共用本轮 Router 的私人上游连接和限模型令牌。模型使用 Tester 私有环境中的真实账号。用例覆盖流式回复、多轮上下文、重试，以及 Markdown 和 PNG 下载内容。
+- `CH-083` 需要单独以 `CHAT_ENABLE_TOOLS=0` 启动。默认启用工具的源码批次覆盖 `CH-081` 与 `CH-082`。
+- 通行证批准、图像生成、Artifacts 和 ShareGPT 仍需要各自的浏览器流程、上游资源或存储后端。用例的实现和前置条件以相应条目和运行报告为准。
