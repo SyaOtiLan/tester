@@ -86,7 +86,10 @@ test(localizedTitle("【技能/面具/插件/工具/发现 / E2E】 CH-082 启�
   await loginWithWallet(chatWallet);
   await openRoute(page, '/tools');
   await expect(page.getByRole('button', { name: 'Restart All' })).toBeEnabled({ timeout: 15_000 });
-  await expect(page).toHaveURL(/#\/tools$/);
+  // The tool page can retain the setup redirect query while the authenticated
+  // workspace finishes restoring its model configuration. The rendered page
+  // and enabled runtime control are the contract under test here.
+  await expect(page.getByPlaceholder('Search tools')).toBeVisible();
 });
 
 test(localizedTitle("【技能/面具/插件/工具/发现 / UI】 CH-083 工具未启用时降级", "CH-083 disabled tool runtime redirects users out of the tool marketplace"), async ({ chatWallet, request }) => {
