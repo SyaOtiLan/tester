@@ -30,6 +30,12 @@ export const test = base.extend<{ chatWallet: ChatWallet }>({
         password: TEST_PASSWORD,
       });
       const page = await wallet.context.newPage();
+      // Keep Chat's labels stable while the wallet extension uses its own locale.
+      await page.addInitScript((origin) => {
+        if (location.origin === origin && localStorage.getItem('lang') === null) {
+          localStorage.setItem('lang', 'en');
+        }
+      }, new URL(baseURL).origin);
       await page.goto(new URL('/#/auth', baseURL).href);
       await use({
         page,

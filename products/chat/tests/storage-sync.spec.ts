@@ -13,8 +13,9 @@
  *     (→ 403), despite the case text — flagged as a doc/impl mismatch.
  */
 import { localizedTitle } from '../../../shared/title';
-import { test, expect, baseURLFor } from '../fixtures';
-import { loginOrSkip, openRoute } from '../helpers/auth';
+import { test, expect, baseURLFor, type ChatWallet } from '../fixtures';
+import { loginWithWallet } from '../helpers/chat-auth';
+import { readPersistedState } from '../helpers/storage';
 
 const FOLDER = 'chatgpt-next-web';
 const BACKEND = 'http://127.0.0.1:6065/dav';
@@ -75,65 +76,52 @@ test(localizedTitle("【云同步与 WebDAV 代理 / API】 CH-070 WebDAV 代理
 
 // ---------------- Cloud storage UI (login) ----------------
 
-// CH-066 — storage page shows cloud sync status + config sections.
-test(localizedTitle("【云同步与 WebDAV 代理 / UI】 CH-066 存储页展示云同步状态", "CH-066 storage page renders cloud sync status"), async ({ page }) => {
-  skipNoService();
-  await loginOrSkip(page);
-  await openRoute(page, '/storage');
+async function openStorage(wallet: ChatWallet) {
+  await loginWithWallet(wallet);
+  const { page } = wallet;
+  await page.goto(new URL('/#/storage', page.url()).href);
   await expect(page.getByText('Cloud Storage', { exact: true })).toBeVisible();
-  // A status pill is always rendered (ready/needs-config/checking/error).
-  const statuses = ['Storage ready', 'Configuration required', 'Checking', 'Storage error'];
-  const anyStatus = page.locator('body');
-  const text = await anyStatus.innerText();
-  expect(statuses.some((s) => text.includes(s))).toBeTruthy();
+  return page;
+}
+
+// CH-066 — storage page shows cloud sync status + config sections.
+test(localizedTitle("【云同步与 WebDAV 代理 / UI】 CH-066 存储页展示云同步状态", "CH-066 storage page renders cloud sync status"), async ({ chatWallet }) => {
+  const page = await openStorage(chatWallet);
+  await expect(page.getByText('Storage ready', { exact: true })).toBeVisible();
+  await expect(page.getByText('Total quota', { exact: true })).toBeVisible();
 });
 
 // CH-067 — the "Check connection" control probes the configured backend.
-test(localizedTitle("【云同步与 WebDAV 代理 / E2E】 CH-067 检查连接(WebDAV 可达性)", "CH-067 storage check-connection is available and runs"), async ({ page }) => {
-  skipNoService();
-  await loginOrSkip(page);
-  await openRoute(page, '/storage');
+test(localizedTitle("【云同步与 WebDAV 代理 / E2E】 CH-067 检查连接(WebDAV 可达性)", "CH-067 storage check-connection is available and runs"), async ({ chatWallet }) => {
+  const page = await openStorage(chatWallet);
   const check = page.getByText('Check connection', { exact: true }).first();
-  await expect(check).toBeVisible();
   await check.click();
-  // After probing, the page shows either a healthy or failed connection state.
-  await expect(
-    page.getByText(/Storage connection is healthy|Storage connection failed|Checking/),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Storage connection is healthy', { exact: true })).toBeVisible();
+  await expect(page.getByText('Storage ready', { exact: true })).toBeVisible();
 });
 
 // CH-068 — "Sync now" triggers a sync run against the configured backend.
-test(localizedTitle("【云同步与 WebDAV 代理 / E2E】 CH-068 立即同步会话数据", "CH-068 storage sync-now control triggers a sync"), async ({ page }) => {
-  skipNoService();
-  await loginOrSkip(page);
-  await openRoute(page, '/storage');
-  const sync = page.getByText('Sync now', { exact: true }).first();
-  test.skip(
-    (await sync.count()) === 0,
-    'Sync now control not shown (cloud sync not in a ready state)',
-  );
-  await expect(sync).toBeVisible();
-  await sync.click();
-  // The sync run resolves; the page stays functional (no crash) and still
-  // shows the storage header.
-  await expect(page.getByText('Cloud Storage', { exact: true })).toBeVisible();
+test(localizedTitle("【云同步与 WebDAV 代理 / E2E】 CH-068 立即同步会话数据", "CH-068 storage sync-now control triggers a sync"), async ({ chatWallet }) => {
+  const page = await openStorage(chatWallet);
+  const lastSyncTime = async () => (await readPersistedState<{ lastSyncTime: number }>(page, 'sync'))?.lastSyncTime ?? 0;
+  const before = await lastSyncTime();
+  await page.getByText('Sync now', { exact: true }).click();
+  await expect(page.getByText('Sync Success', { exact: true })).toBeVisible();
+  await expect.poll(lastSyncTime).toBeGreaterThan(before);
 });
 
 // CH-071 — auto-sync toggle reveals the interval control when enabled.
-test(localizedTitle("【云同步与 WebDAV 代理 / E2E】 CH-071 自动同步开关与间隔", "CH-071 storage auto-sync toggle exposes an interval"), async ({ page }) => {
-  skipNoService();
-  await loginOrSkip(page);
-  await openRoute(page, '/storage');
-  // The auto-sync row uses a checkbox input inside a ListItem.
-  const checkbox = page.locator('input[type="checkbox"]').first();
-  test.skip((await checkbox.count()) === 0, 'auto-sync toggle not rendered on this build');
-  const wasChecked = await checkbox.isChecked();
-  if (!wasChecked) {
-    await checkbox.check();
-  }
+test(localizedTitle("【云同步与 WebDAV 代理 / E2E】 CH-071 自动同步开关与间隔", "CH-071 storage auto-sync toggle exposes an interval"), async ({ chatWallet }) => {
+  const page = await openStorage(chatWallet);
+  const checkbox = page.locator('[class*="list-item_"]').filter({
+    has: page.getByText('Auto Sync', { exact: true }),
+  }).getByRole('checkbox');
+  await checkbox.check();
   await expect(checkbox).toBeChecked();
-  // Restore original state to avoid persisting a change.
-  if (!wasChecked) {
-    await checkbox.uncheck();
-  }
+  const interval = page.getByRole('spinbutton');
+  await expect(interval).toBeVisible();
+  await interval.fill('2');
+  await expect.poll(async () => (await readPersistedState(page, 'sync'))?.autoSyncIntervalMs).toBe(120_000);
+  await checkbox.uncheck();
+  await expect(interval).toBeHidden();
 });

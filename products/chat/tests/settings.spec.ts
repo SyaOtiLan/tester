@@ -9,24 +9,21 @@
  * panel respectively — so those two skip with a precise reason.
  */
 import { localizedTitle } from '../../../shared/title';
-import { test, expect, baseURLFor } from '../fixtures';
-import { loginOrSkip, openRoute } from '../helpers/auth';
+import { test, expect, type ChatWallet } from '../fixtures';
+import { loginWithWallet } from '../helpers/chat-auth';
 import { readPersistedState } from '../helpers/storage';
 
-function skipNoService() {
-  test.skip(!baseURLFor('chat'), 'CHAT_BASE_URL not configured');
-}
-
-async function openSettings(page: any) {
-  await loginOrSkip(page);
-  await openRoute(page, '/settings');
-  await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible();
+async function openSettings(wallet: ChatWallet) {
+  await loginWithWallet(wallet);
+  const { page } = wallet;
+  await page.locator('a[href="#/settings"]').click();
+  await expect(page).toHaveURL(/#\/settings$/);
+  return page;
 }
 
 // CH-059 — settings page renders grouped sections.
-test(localizedTitle("【设置(Settings) / UI】 CH-059 打开设置页展示分组", "CH-059 settings page shows grouped sections"), async ({ page }) => {
-  skipNoService();
-  await openSettings(page);
+test(localizedTitle("【设置(Settings) / UI】 CH-059 打开设置页展示分组", "CH-059 settings page shows grouped sections"), async ({ chatWallet }) => {
+  const page = await openSettings(chatWallet);
   // Appearance + danger groups are always present.
   await expect(page.getByText('Theme', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Reset All Settings', { exact: true })).toBeVisible();
@@ -34,23 +31,18 @@ test(localizedTitle("【设置(Settings) / UI】 CH-059 打开设置页展示分
 });
 
 // CH-060 — the current wallet (blockchain) address is displayed.
-test(localizedTitle("【设置(Settings) / UI】 CH-060 展示区块链地址(当前账户)", "CH-060 settings shows the current blockchain address"), async ({ page }) => {
-  skipNoService();
-  await openSettings(page);
+test(localizedTitle("【设置(Settings) / UI】 CH-060 展示区块链地址(当前账户)", "CH-060 settings shows the current blockchain address"), async ({ chatWallet }) => {
+  const page = await openSettings(chatWallet);
   await expect(page.getByText('Blockchain Address', { exact: true })).toBeVisible();
-  const expected = (process.env.ROUTER_EXPECTED_ADDRESS || '').trim();
-  if (expected) {
-    // Address may be rendered masked; match on a prefix slice.
-    const bodyText = await page.locator('body').innerText();
-    const head = expected.slice(0, 6).toLowerCase();
-    expect(bodyText.toLowerCase()).toContain(head);
-  }
+  const address = chatWallet.identity.address;
+  await expect(page.getByTitle(new RegExp(`^${address}$`, 'i')).filter({
+    hasText: new RegExp(`^${address.slice(0, 6)}\\.\\.\\.${address.slice(-6)}$`, 'i'),
+  }).last()).toBeVisible();
 });
 
 // CH-061 — switching theme updates the applied theme + persists.
-test(localizedTitle("【设置(Settings) / UI】 CH-061 切换主题(深色/浅色/自动)", "CH-061 switching theme applies and persists"), async ({ page }) => {
-  skipNoService();
-  await openSettings(page);
+test(localizedTitle("【设置(Settings) / UI】 CH-061 切换主题(深色/浅色/自动)", "CH-061 switching theme applies and persists"), async ({ chatWallet }) => {
+  const page = await openSettings(chatWallet);
   const themeSelect = page.locator('select[aria-label="Theme"]');
   await expect(themeSelect).toBeVisible();
   await themeSelect.selectOption('dark');
@@ -70,9 +62,8 @@ test(localizedTitle("【设置(Settings) / UI】 CH-061 切换主题(深色/浅�
 });
 
 // CH-062 — access-code / custom-model config.
-test(localizedTitle("【设置(Settings) / UI】 CH-062 配置访问码/自定义模型", "CH-062 access-code / custom-model config"), async ({ page }) => {
-  skipNoService();
-  await openSettings(page);
+test(localizedTitle("【设置(Settings) / UI】 CH-062 配置访问码/自定义模型", "CH-062 access-code / custom-model config"), async ({ chatWallet }) => {
+  const page = await openSettings(chatWallet);
   const accessCode = page.getByText(/Access Code|访问密码/).first();
   test.skip(
     (await accessCode.count()) === 0,
@@ -81,9 +72,8 @@ test(localizedTitle("【设置(Settings) / UI】 CH-062 配置访问码/自定�
 });
 
 // CH-063 — inject system prompts + input pre-processing template.
-test(localizedTitle("【设置(Settings) / UI】 CH-063 注入系统级提示与用户输入预处理模板", "CH-063 inject system prompt + input template"), async ({ page }) => {
-  skipNoService();
-  await openSettings(page);
+test(localizedTitle("【设置(Settings) / UI】 CH-063 注入系统级提示与用户输入预处理模板", "CH-063 inject system prompt + input template"), async ({ chatWallet }) => {
+  const page = await openSettings(chatWallet);
   const inject = page.getByText('Inject System Prompts', { exact: true });
   test.skip(
     (await inject.count()) === 0,
@@ -92,14 +82,13 @@ test(localizedTitle("【设置(Settings) / UI】 CH-063 注入系统级提示与
 });
 
 // CH-064 — reset all settings restores defaults.
-test(localizedTitle("【设置(Settings) / UI】 CH-064 重置所有设置", "CH-064 reset all settings restores defaults"), async ({ page }) => {
-  skipNoService();
-  await openSettings(page);
+test(localizedTitle("【设置(Settings) / UI】 CH-064 重置所有设置", "CH-064 reset all settings restores defaults"), async ({ chatWallet }) => {
+  const page = await openSettings(chatWallet);
   const themeSelect = page.locator('select[aria-label="Theme"]');
   await themeSelect.selectOption('dark');
   await expect(themeSelect).toHaveValue('dark');
 
-  await page.getByText('Reset', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Reset All Settings', exact: true }).click();
   // Confirm dialog.
   const confirm = page.getByText('Confirm', { exact: true }).last();
   await expect(confirm).toBeVisible();
@@ -110,22 +99,14 @@ test(localizedTitle("【设置(Settings) / UI】 CH-064 重置所有设置", "CH
 });
 
 // CH-065 — clear all data resets the app to its initial state.
-test(localizedTitle("【设置(Settings) / E2E】 CH-065 清除所有数据", "CH-065 clear all data resets the app"), async ({ page }) => {
-  skipNoService();
-  await openSettings(page);
-  // Persist a non-default theme so we can prove the reload was triggered.
-  await page.evaluate(() => {
-    (window as any).__preClear = true;
-  });
-  await page.getByText('Clear', { exact: true }).first().click();
+test(localizedTitle("【设置(Settings) / E2E】 CH-065 清除所有数据", "CH-065 clear all data resets the app"), async ({ chatWallet }) => {
+  const page = await openSettings(chatWallet);
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
+  await expect.poll(async () => (await readPersistedState(page, 'app-config'))?.theme).toBe('dark');
+  await page.getByRole('button', { name: 'Clear All Data', exact: true }).click();
   const confirm = page.getByText('Confirm', { exact: true }).last();
   await expect(confirm).toBeVisible();
   await confirm.click();
-  // clearAllData() wipes IndexedDB + localStorage then reloads the page. The
-  // sentinel set above only survives SPA navigation, so its disappearance proves
-  // the full reload (and therefore the wipe) happened. (The wallet shim
-  // silently re-authorizes on reload, so the URL hash is not a reliable signal.)
-  await expect
-    .poll(async () => page.evaluate(() => (window as any).__preClear ?? 'gone'), { timeout: 10_000 })
-    .toBe('gone');
+  await expect(page).toHaveURL(/#\/auth(?:\?|$)/);
+  await expect.poll(async () => (await readPersistedState(page, 'app-config'))?.theme).toBe('auto');
 });
