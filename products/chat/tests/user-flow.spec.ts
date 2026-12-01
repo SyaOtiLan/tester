@@ -1,20 +1,6 @@
-/**
- * chat — user-perspective baseline.
- *
- * Minimum user-flow coverage that any chat e2e deployment should hit:
- *
- *   1. landing renders the Next.js home
- *   2. navigation surfaces at least one link or menu entry
- *   3. auth or wallet-connect affordance is discoverable in the DOM
- *
- * All three skip when `CHAT_BASE_URL` is unset. When chat (currently
- * down on :3020) comes up, these will start passing without code
- * changes. Deeper LLM-conversation coverage lives in dedicated specs
- * once a provider key is available — see `smoke.spec.ts` for the key
- * gate.
- */
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor } from '../fixtures';
+import { WALLET_LOGIN } from '../helpers/chat-auth';
 
 function skipIfNoService() {
   test.skip(!baseURLFor('chat'), 'CHAT_BASE_URL not configured');
@@ -23,9 +9,7 @@ function skipIfNoService() {
 test(localizedTitle("【首页与导航 / UI】 对话首页正常渲染", "landing renders the chat home"), async ({ page }) => {
   skipIfNoService();
   await page.goto('/');
-  await expect(page.locator('body')).toBeVisible();
-  const text = (await page.locator('body').innerText()).trim();
-  expect(text.length).toBeGreaterThan(50);
+  await expect(page.getByRole('heading', { name: WALLET_LOGIN })).toBeVisible({ timeout: 20_000 });
 });
 
 test(localizedTitle("【首页与导航 / UI】 导航中至少显示一个链接或菜单入口", "navigation surfaces at least one link or menu entry"), async ({ page }) => {

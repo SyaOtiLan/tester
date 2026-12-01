@@ -40,14 +40,15 @@ class LocalSourceModeTests(unittest.TestCase):
     def test_chat_source_server_uses_the_isolated_port_directly(self):
         manager = load_manager()
         source = {"chat": Path("/source/chat")}
-        cwd, command, extra_env = manager.command_for(
-            "chat-web", source, {"CHAT_BASE_URL": 13020}
-        )
+        with mock.patch.dict(os.environ, {"CHAT_ENABLE_TOOLS": "0"}):
+            cwd, command, extra_env = manager.command_for(
+                "chat-web", source, {"CHAT_BASE_URL": 13020}
+            )
 
         self.assertEqual(cwd, Path("/source/chat"))
         self.assertEqual(command[:3], ["node_modules/.bin/next", "dev", "--webpack"])
         self.assertEqual(command[-2:], ["--port", "13020"])
-        self.assertEqual(extra_env, {"PORT": "13020"})
+        self.assertEqual(extra_env, {"PORT": "13020", "ENABLE_TOOLS": "0"})
 
     def test_repository_readiness_prefers_community_upstream_main(self):
         path = ROOT / "scripts/local_test_readiness.py"

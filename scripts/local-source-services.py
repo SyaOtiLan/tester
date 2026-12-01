@@ -755,7 +755,10 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], ware
         return repo("chat"), [
             "node_modules/.bin/next", "dev", "--webpack", "--hostname", "127.0.0.1",
             "--port", str(ports["CHAT_BASE_URL"]),
-        ], {"PORT": str(ports["CHAT_BASE_URL"])}
+        ], {
+            "PORT": str(ports["CHAT_BASE_URL"]),
+            "ENABLE_TOOLS": os.environ.get("CHAT_ENABLE_TOOLS", "1"),
+        }
     if name == "marketplace-static":
         return repo("marketplace"), [
             sys.executable, "-m", "http.server", str(ports["MARKETPLACE_LOCAL_BASE_URL"]),
