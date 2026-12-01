@@ -656,9 +656,14 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], ware
     if name == "knowledge-web":
         return repo("knowledge") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["KNOWLEDGE_BASE_URL"])], {}
     if name == "orchestrator-api":
-        return repo("orchestrator") / "backend", ["uv", "run", "orchestrator"], {"PORT": str(ports["ORCHESTRATOR_API_URL"])}
+        return repo("orchestrator") / "backend", ["uv", "run", "orchestrator"], {
+            "HUB_BIND_ADDR": f"127.0.0.1:{ports['ORCHESTRATOR_API_URL']}",
+        }
     if name == "orchestrator-web":
-        return repo("orchestrator") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["ORCHESTRATOR_BASE_URL"])], {}
+        return repo("orchestrator") / "web", [
+            "npm", "run", "dev", "--", "--host", "127.0.0.1",
+            "--port", str(ports["ORCHESTRATOR_BASE_URL"]), "--strictPort",
+        ], {"ORCHESTRATOR_API_TARGET": f"http://127.0.0.1:{ports['ORCHESTRATOR_API_URL']}"}
     return None
 
 
@@ -700,6 +705,7 @@ def prepare_dependencies(project: str, repo: Path, services: list[str], runtime:
         "social": [repo / "web"],
         "project": [repo],
         "knowledge": [repo / "web"],
+        "orchestrator": [repo / "web"],
     }
     project_services = {
         "node": {"node-api", "node-web"},
@@ -709,6 +715,7 @@ def prepare_dependencies(project: str, repo: Path, services: list[str], runtime:
         "social": {"social-platform", "social-server", "social-rtc", "social-identity", "social-web"},
         "project": {"project-api"},
         "knowledge": {"knowledge-api", "knowledge-web"},
+        "orchestrator": {"orchestrator-web"},
     }
     if project != "book" and not (set(services) & project_services.get(project, set())):
         return

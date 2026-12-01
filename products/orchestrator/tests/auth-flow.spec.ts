@@ -22,7 +22,7 @@ test(
     const walletAddress = await injectWallet(page, privateKey);
 
     await page.goto('/');
-    await expect(page.getByRole('button', { name: '使用钱包登录' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '连接钱包并继续' })).toBeVisible();
     await recorder.step(page, '登录页显示钱包登录入口');
 
     const challengeResponse = page.waitForResponse(
@@ -35,7 +35,7 @@ test(
         response.request().method() === 'POST' &&
         response.url().includes('/api/v1/public/auth/wallet/verify'),
     );
-    await page.getByRole('button', { name: '使用钱包登录' }).click();
+    await page.getByRole('button', { name: '连接钱包并继续' }).click();
     await expect(page).toHaveURL(/\/overview$/);
     await expect(page.getByRole('heading', { name: '运行概览' })).toBeVisible();
     const challenge = await challengeResponse;
@@ -87,7 +87,7 @@ test(
     await page.goto('/runtime');
     expect((await unauthorizedSession).status()).toBe(401);
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('button', { name: '使用钱包登录' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '连接钱包并继续' })).toBeVisible();
     await recorder.step(page, '未登录访问受保护路由被重定向到登录页');
   },
 );
@@ -100,8 +100,8 @@ test(
   async ({ page }) => {
     skipIfNoService();
     await page.goto('/');
-    await page.getByRole('button', { name: '使用钱包登录' }).click();
-    await expect(page.getByRole('alert')).toContainText('未检测到钱包扩展');
+    await page.getByRole('button', { name: '连接钱包并继续' }).click();
+    await expect(page.getByRole('alert')).toContainText('未检测到夜莺钱包或兼容钱包扩展');
   },
 );
 

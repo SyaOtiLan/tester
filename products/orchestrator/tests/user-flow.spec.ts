@@ -11,7 +11,7 @@ async function login(page: Page) {
   test.skip(!baseURLFor('orchestrator'), 'ORCHESTRATOR_BASE_URL not configured');
   await injectWallet(page, Wallet.createRandom().privateKey);
   await page.goto('/');
-  await page.getByRole('button', { name: '使用钱包登录' }).click();
+  await page.getByRole('button', { name: '连接钱包并继续' }).click();
   await expect(page).toHaveURL(/\/overview$/);
 }
 
@@ -59,6 +59,6 @@ test(
     test.skip(!baseURLFor('orchestrator'), 'ORCHESTRATOR_BASE_URL not configured');
     await page.goto('/');
     await expect(page.getByRole('heading', { name: '登录运行控制台' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '使用钱包登录' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '连接钱包并继续' })).toBeVisible();
   },
 );
