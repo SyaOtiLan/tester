@@ -1,9 +1,6 @@
 /** Uses ORCHESTRATOR_BASE_URL and ORCHESTRATOR_API_URL. */
-import { Wallet } from 'ethers';
-
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor, envFor } from '../fixtures';
-import { injectWallet } from '../helpers/wallet';
 
 function skipIfNoService() {
   // The product suite remains listable and safely skippable before local bring-up.
@@ -16,51 +13,31 @@ test(
     '【登录与控制台 / E2E】真实钱包完成登录并进入受保护控制台',
     'real wallet login reaches the protected orchestrator console',
   ),
-  async ({ page, recorder }) => {
-    skipIfNoService();
-    const privateKey = Wallet.createRandom().privateKey;
-    const walletAddress = await injectWallet(page, privateKey);
-
-    await page.goto('/');
-    await expect(page.getByRole('button', { name: '连接钱包并继续' })).toBeVisible();
-    await recorder.step(page, '登录页显示钱包登录入口');
-
-    const challengeResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        response.url().includes('/api/v1/public/auth/wallet/challenge'),
+  async ({ walletConsole, recorder }) => {
+    const { page, identity, challenge, verification } = walletConsole;
+    const challengeBody = await challenge.json();
+    expect(challengeBody.code).toBe(0);
+    expect(challengeBody.data.audience).toBe(new URL(page.url()).origin);
+    expect(challengeBody.data.scopes).toEqual(
+      expect.arrayContaining(['identity.basic', 'identity.wallet', 'identity.username', 'identity.email']),
     );
-    const verifyResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        response.url().includes('/api/v1/public/auth/wallet/verify'),
-    );
-    await page.getByRole('button', { name: '连接钱包并继续' }).click();
-    await expect(page).toHaveURL(/\/overview$/);
+    expect(challengeBody.data.nonce).toBeTruthy();
+    expect(challengeBody.data.session_id).toBeTruthy();
+
+    const login = await verification.json();
+    expect(login.code).toBe(0);
+    expect(login.data.did).toBe(identity.did);
+    expect(login.data.auth_type).toBe('wallet_identity');
     await expect(page.getByRole('heading', { name: '运行概览' })).toBeVisible();
-    const challenge = await challengeResponse;
-    expect(challenge.status()).toBe(200);
-    const challengeBody = (await challenge.json()) as {
-      wallet_id: string;
-      challenge: string;
-      challenge_token: string;
-    };
-    expect(challengeBody.wallet_id.toLowerCase()).toBe(walletAddress.toLowerCase());
-    expect(challengeBody.challenge).toContain('Sign in to Orchestrator.');
-    expect(challengeBody.challenge_token).toBeTruthy();
+    await recorder.step(page, '钱包身份凭证验证通过并进入运行概览');
 
-    const verification = await verifyResponse;
-    expect(verification.status()).toBe(200);
-    await recorder.step(page, '钱包签名完成并进入运行概览');
-
-    const session = await page.evaluate(async () => {
-      const response = await fetch('/api/v1/public/auth/me', { credentials: 'include' });
-      const body = (await response.json()) as { wallet_id: string; auth_type: string };
-      return { status: response.status, body };
-    });
-    expect(session.status).toBe(200);
-    expect(session.body.wallet_id.toLowerCase()).toBe(walletAddress.toLowerCase());
-    expect(session.body.auth_type).toBe('wallet_plugin');
+    const session = await page.request.get(new URL('/api/v1/public/auth/me', page.url()).href);
+    expect(session.status()).toBe(200);
+    const user = await session.json();
+    expect(user.wallet_id.toLowerCase()).toBe(identity.address.toLowerCase());
+    expect(user.did).toBe(identity.did);
+    expect(user.username).toBe(identity.username);
+    expect(user.auth_type).toBe('wallet_identity');
     const authCookie = (await page.context().cookies()).find(
       (cookie) => cookie.name === 'hub_session',
     );

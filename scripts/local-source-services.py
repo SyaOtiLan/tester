@@ -23,8 +23,10 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import unquote, urlparse, urlunparse
+from urllib.request import urlopen
 
 from local_test_readiness import DEFAULT_CONFIG, LOOPBACK_HOSTS, read_env, select_projects
 
@@ -611,6 +613,34 @@ def configure_maven_mirror(runtime: Path, env: dict[str, str]) -> None:
     env.setdefault("MAVEN_ARGS", f"--settings {settings}")
 
 
+def prepare_orchestrator_identity(node_url: str, work_dir: Path, web_url: str) -> dict[str, str]:
+    """Trust the public signing keys from the Node started for this local batch."""
+    work_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    identity_dir = Path(tempfile.mkdtemp(prefix="orchestrator-identity-", dir=work_dir))
+    with urlopen(f"{node_url}/.well-known/openid-credential-issuer", timeout=10) as response:
+        metadata_bytes = response.read()
+    with urlopen(f"{node_url}/.well-known/jwks.json", timeout=10) as response:
+        jwks_bytes = response.read()
+    metadata = json.loads(metadata_bytes)
+    jwks = json.loads(jwks_bytes)
+    if not metadata.get("issuer") or not jwks.get("keys"):
+        raise RuntimeError("local Node did not publish wallet identity issuer metadata and signing keys")
+    (identity_dir / "issuer-metadata.json").write_bytes(metadata_bytes)
+    (identity_dir / "jwks.json").write_bytes(jwks_bytes)
+    (identity_dir / "manifest.json").write_text(json.dumps({
+        "issuer": metadata["issuer"],
+        "metadataSha256": hashlib.sha256(metadata_bytes).hexdigest(),
+        "jwksSha256": hashlib.sha256(jwks_bytes).hexdigest(),
+    }), encoding="utf-8")
+    return {
+        "HUB_DATABASE_URL": f"sqlite:///{identity_dir / 'identity.sqlite3'}",
+        "HUB_PUBLIC_BASE_URL": web_url,
+        "HUB_SESSION_SECRET": secrets.token_urlsafe(32),
+        "IDENTITY_NODE_URL": node_url,
+        "IDENTITY_TRUST_DIR": str(identity_dir),
+    }
+
+
 def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], warehouse_s3_master_key: str | None = None) -> tuple[Path, list[str], dict[str, str]] | None:
     repo = lambda project: sources[project]
     if name == "node-api":
@@ -945,6 +975,15 @@ def start(args: argparse.Namespace) -> int:
                 build_node_web(cwd, shas["node"], process_env)
             elif project:
                 build_for(project, sources[project], stamps, env)
+            if name == "orchestrator-api":
+                process_env.update(prepare_orchestrator_identity(
+                    overrides["NODE_API_URL"], args.state.parent, overrides["ORCHESTRATOR_BASE_URL"],
+                ))
+                with (logs / "orchestrator-migrate.log").open("a", encoding="utf-8") as stream:
+                    subprocess.run(
+                        ["uv", "run", "orchestrator-init-db", "--database-url", process_env["HUB_DATABASE_URL"]],
+                        cwd=cwd, env=process_env, stdout=stream, stderr=subprocess.STDOUT, check=True,
+                    )
             if name == "chat-web":
                 skill_log = (logs / "chat-skill-build.log").open("a", encoding="utf-8")
                 try:

@@ -52,7 +52,7 @@ Book 源码批次会为 `reader/` 安装依赖，并校验 VitePress 生成的�
 - 被测浏览器依赖已装好，Node/npm、Go、Python/uv、Maven 和系统浏览器隔离依赖可用。
 - 用 `local_test_readiness.py` 检查选定项目。一个项目预检通过不代表所有项目的依赖都齐备。
 
-Orchestrator backend `.env` 仍是需要按服务规范单独配置的前置条件；不要从其他项目复制秘密。Project/Social 会连接已有数据库并可能执行项目自身 migration；运行前应确认库用途、账号和 migration 状态。启动器不会替它们清空或重建共享库。
+Orchestrator 源码批次会从本轮 Node API 下载公开的 issuer metadata 和 JWKS，在批次私有目录生成信任包。启动器使用 `orchestrator-init-db` 对批次专用的 SQLite 数据库应用迁移。登录用例使用真实钱包扩展，通过 Mailpit 接收本轮 Node 发送的验证码，并由 Orchestrator 校验钱包出示的身份凭证。Project 和 Social 使用环境中已配置的数据库，启动前须确认库用途、账号和迁移状态。
 
 ## 操作步骤
 

@@ -1,27 +1,14 @@
 /* eslint-disable playwright/no-skipped-test -- Service availability depends on the local test environment. */
 /** Authenticated console navigation from a user's perspective. */
-import type { Page } from '@playwright/test';
-import { Wallet } from 'ethers';
-
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor } from '../fixtures';
-import { injectWallet } from '../helpers/wallet';
-
-async function login(page: Page) {
-  test.skip(!baseURLFor('orchestrator'), 'ORCHESTRATOR_BASE_URL not configured');
-  await injectWallet(page, Wallet.createRandom().privateKey);
-  await page.goto('/');
-  await page.getByRole('button', { name: '连接钱包并继续' }).click();
-  await expect(page).toHaveURL(/\/overview$/);
-}
 
 test(
   localizedTitle(
     '【导航与应用外壳 / E2E】登录后渲染控制台导航项',
     'authenticated console renders its navigation items',
   ),
-  async ({ page }) => {
-    await login(page);
+  async ({ walletConsole: { page } }) => {
     const navigation = page.locator('nav.primary-nav');
     await expect(navigation.getByRole('link', { name: '运行概览' })).toBeVisible();
     await expect(navigation.getByRole('link', { name: '运行时实例' })).toBeVisible();
@@ -36,8 +23,7 @@ test(
     '【导航与应用外壳 / E2E】侧栏导航通过 SPA 切换并更新当前项',
     'sidebar navigation changes routes and active item without a reload',
   ),
-  async ({ page }) => {
-    await login(page);
+  async ({ walletConsole: { page } }) => {
     const navigation = page.locator('nav.primary-nav');
     const dashboardLink = navigation.getByRole('link', { name: '运行概览' });
     const runtimeLink = navigation.getByRole('link', { name: '运行时实例' });

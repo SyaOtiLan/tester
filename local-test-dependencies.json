@@ -52,8 +52,8 @@
       "services": ["mysql", "redis", "postgresql", "project-api", "warehouse-api"]
     },
     "orchestrator": {
-      "repositories": ["orchestrator", "router", "warehouse"],
-      "services": ["postgresql", "orchestrator-api", "orchestrator-web", "router-api", "warehouse-api"]
+      "repositories": ["orchestrator", "node", "wallet", "router", "warehouse"],
+      "services": ["postgresql", "redis", "mailpit", "node-api", "orchestrator-api", "orchestrator-web", "router-api", "warehouse-api"]
     },
     "knowledge": {
       "repositories": ["knowledge"],
