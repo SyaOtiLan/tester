@@ -93,6 +93,9 @@ h2 {
 .topbar nav a:hover {
   color: var(--ink);
 }
+.topbar nav a[aria-current="page"] {
+  color: var(--mint);
+}
 
 .page-intro {
   display: flex;
