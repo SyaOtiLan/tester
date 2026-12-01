@@ -7,7 +7,7 @@
  * wallet / passport login UI. The token must be a *real* JWT — Home.vue calls
  * `GET /user/self` on mount, and a 400 (未登录) hard-redirects back to `/`.
  */
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { LoginVO } from './auth';
 
 /** Inject accessToken/refreshToken into sessionStorage before the first load.
@@ -26,4 +26,28 @@ export async function seedSession(page: Page, login: LoginVO): Promise<void> {
     },
     [login.accessToken, login.refreshToken] as const,
   );
+}
+
+interface SignalFrame {
+  cmd: number;
+  data?: { type: number; sendId: number; recvId: number; content: string };
+}
+
+/** Launch the real SPA and record server frames from its authenticated IM connection. */
+export async function openOnlineSession(page: Page, spaURL: string, login: LoginVO, route = '/home/chat') {
+  const frames: SignalFrame[] = [];
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname !== '/im') return;
+    socket.on('framereceived', ({ payload }) => {
+      const frame = JSON.parse(payload.toString()) as SignalFrame;
+      frames.push(frame);
+    });
+  });
+  await seedSession(page, login);
+  await page.goto(`${spaURL}/#${route}`);
+  await expect.poll(() => frames.some((frame) => frame.cmd === 0), {
+    message: 'The IM server acknowledges the SPA WebSocket login',
+    timeout: 20_000,
+  }).toBe(true);
+  return frames;
 }

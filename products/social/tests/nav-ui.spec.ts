@@ -16,7 +16,7 @@
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor, envFor } from '../fixtures';
 import { befriend, newSiweIdentity, platformCtx, type Envelope } from '../helpers/auth';
-import { seedSession } from '../helpers/session';
+import { openOnlineSession, seedSession } from '../helpers/session';
 
 const spaURL = () => envFor('social')['SOCIAL_WEB_URL'];
 const platformURL = () => baseURLFor('social');
@@ -167,6 +167,7 @@ test(localizedTitle("【前端导航与聊天界面 / UI】 SO-UI-019 群聊 @ �
     await page.getByRole('button', { name: '发消息' }).click();
     await expect(page).toHaveURL(/#\/home\/chat$/);
     const chat = page.locator('.chat-box');
+    await expect(chat.getByText(groupName + '(2)', { exact: true })).toBeVisible();
     const editor = chat.locator('.edit-container[contenteditable="true"]');
     await editor.press('@');
     await chat.locator('.chat-at-box').getByText(memberName!, { exact: true }).click();
@@ -179,7 +180,7 @@ test(localizedTitle("【前端导航与聊天界面 / UI】 SO-UI-019 群聊 @ �
       chat.getByRole('button', { name: '发送', exact: true }).click(),
     ]);
     expect((await response.json()).code).toBe(200);
-    expect(response.request().postDataJSON().atUserIds).toEqual([member.userId]);
+    expect(response.request().postDataJSON().atUserIds.map(String)).toEqual([String(member.userId)]);
     await expect(chat.locator('.chat-message-item').getByText(text, { exact: false })).toBeVisible();
   } finally {
     if (groupId !== undefined) {
@@ -189,17 +190,41 @@ test(localizedTitle("【前端导航与聊天界面 / UI】 SO-UI-019 群聊 @ �
   }
 });
 
-// SO-UI-021 (P2) — start a voice/video call from the chat window.
-// DEGRADED SKIP: RtcPrivateVideo requires live getUserMedia (camera/microphone),
-// unavailable headless, and its `/webrtc/private/call` signal only succeeds with
-// a WS-connected callee (see SO-API-063) — neither is available in an automated
-// run, so the call panel cannot complete its flow.
-test(localizedTitle("【前端导航与聊天界面 / UI】 SO-UI-021 从聊天窗口发起语音/视频通话弹出通话面板", "SO-UI-021 start voice/video call from chat window"), async () => {
-  test.skip(
-    true,
-    'Call panel needs real getUserMedia (camera/mic) and a WS-connected callee ' +
-      'for /webrtc/private/call; neither is available headless (see SO-API-063).',
-  );
+test(localizedTitle("【前端导航与聊天界面 / UI】 SO-UI-021 从聊天窗口发起语音/视频通话弹出通话面板", "SO-UI-021 starts a video call and shows it on both clients"), async ({ browser, page }) => {
+  skipIfNoStack();
+  test.slow();
+  const caller = await newSiweIdentity(platformURL()!, identityURL()!);
+  const callee = await newSiweIdentity(platformURL()!, identityURL()!);
+  await befriend(platformURL()!, caller, callee);
+  await openOnlineSession(page, spaURL()!, caller.login, '/home/friend');
+  const receiver = await browser.newContext();
+  try {
+    const receiverPage = await receiver.newPage();
+    await openOnlineSession(receiverPage, spaURL()!, callee.login);
+    await page.locator('.friend-item').first().click();
+    await page.getByRole('button', { name: '发消息' }).click();
+    const [call] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/webrtc/private/call')),
+      page.locator('.chat-box').getByTitle('视频通话').click(),
+    ]);
+    expect(call.ok()).toBe(true);
+    expect((await call.json()).code).toBe(200);
+    const panel = page.locator('.rtc-private-video-dialog');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText(/呼叫中/)).toBeVisible();
+    await expect(receiverPage.getByTitle('接受', { exact: true })).toBeVisible();
+    const [cancel] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/webrtc/private/cancel')),
+      panel.getByTitle('取消', { exact: true }).click(),
+    ]);
+    expect(cancel.ok()).toBe(true);
+    expect((await cancel.json()).code).toBe(200);
+    await expect(receiverPage.getByTitle('接受', { exact: true })).toBeHidden();
+  } finally {
+    await receiver.close();
+  }
 });
 
 // SO-UI-020 (P1) — unauthenticated chat access is redirected to login via API 401/400.
