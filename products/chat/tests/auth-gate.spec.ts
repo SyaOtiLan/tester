@@ -31,46 +31,26 @@ test(localizedTitle("【鉴权与登录准入 / E2E】 CH-008 未登录访问受
   }
 });
 
-// CH-009 — auth page renders wallet account input, clear affordance, and history.
-test(localizedTitle("【鉴权与登录准入 / UI】 CH-009 登录页展示钱包账号选择与历史", "CH-009 auth page shows wallet account input and history state"), async ({ page }) => {
+const walletLogin = /^(钱包身份登录|Wallet Identity)$/;
+const passkeySwitch = /^(切换到通行证登录|Switch to passkey sign-in)$/;
+
+// CH-009 — users can discover both sign-in methods from the auth page.
+test(localizedTitle("【鉴权与登录准入 / UI】 CH-009 登录页提供钱包身份和通行证入口", "CH-009 auth page offers wallet identity and passkey sign-in"), async ({ page }) => {
   skipIfNoService();
   await page.goto('/#/auth');
-  const input = page.locator('input[class*="auth-wallet-select"]');
-  await expect(input).toBeVisible();
-  // Clear button only appears once an account is entered/selected.
-  await input.fill(Wallet.createRandom().address);
-  await expect(page.locator('[class*="auth-wallet-clear"]')).toBeVisible();
-  // Opening the account list with no history shows the empty-state text.
-  await page.locator('[class*="auth-wallet-clear"]').click();
-  await page.locator('[class*="auth-wallet-arrow-button"]').click();
-  await expect(page.locator('[class*="auth-wallet-history-empty"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: walletLogin })).toBeVisible();
+  await expect(page.getByRole('button', { name: walletLogin })).toBeEnabled();
+  await expect(page.getByRole('button', { name: passkeySwitch })).toBeVisible();
 });
 
-// CH-010 — with no wallet present, detection records hasConnectedWallet=false and
-// the page does not crash. When force-wallet mode is configured, a wallet-missing
-// notice is also expected.
-test(localizedTitle("【鉴权与登录准入 / UI】 CH-010 强制钱包模式下未检测到钱包给出提示", "CH-010 missing wallet is handled without a crash"), async ({ page, request }) => {
+// CH-010 — a missing extension leaves the user at the auth gate with the passkey option.
+test(localizedTitle("【鉴权与登录准入 / UI】 CH-010 未安装钱包时提示使用通行证登录", "CH-010 a missing wallet prompts the user to use passkey sign-in"), async ({ page }) => {
   skipIfNoService();
-  await page.goto('/');
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('hasConnectedWallet')), { timeout: 10_000 })
-    .toBe('false');
-  // No crash: an interactive login affordance is still present.
   await page.goto('/#/auth');
-  await expect(page.locator(AUTH_CONNECT).first()).toBeVisible();
-
-  const cfg = await (await request.get('/api/config')).json();
-  if (cfg.ucanLoginForceMode === 'wallet') {
-    // Forced wallet mode surfaces a "no wallet detected" notice.
-    await expect(page.getByText(/未检测到钱包|no wallet|wallet.*not.*detect/i).first()).toBeVisible({
-      timeout: 10_000,
-    });
-  } else {
-    test.info().annotations.push({
-      type: 'note',
-      description: `ucanLoginForceMode="${cfg.ucanLoginForceMode}" (not "wallet"); forced-mode notice not asserted.`,
-    });
-  }
+  await page.getByRole('button', { name: walletLogin }).click();
+  await expect(page.getByText(/未检测到可用的钱包扩展|No wallet extension was detected/i)).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(/#\/auth(?:\?|$)/);
+  await expect(page.getByRole('button', { name: passkeySwitch })).toBeEnabled();
 });
 
 // CH-011 — wallet SIWE login establishes a valid authorization and enters the app.
