@@ -1,3 +1,4 @@
+import argparse
 import json
 import importlib.util
 import os
@@ -142,6 +143,21 @@ class LocalSourceModeTests(unittest.TestCase):
         for project in manifest["full_run_projects"]:
             self.assertIn(project, manifest["projects"])
             self.assertTrue(manifest["projects"][project]["repositories"])
+
+    def test_source_start_rejects_shared_product_ports_before_fetch(self):
+        manager = load_manager()
+        with tempfile.TemporaryDirectory() as folder:
+            env_file = Path(folder) / ".env.local"
+            env_file.write_text(
+                "WAREHOUSE_BASE_URL=http://localhost:5173\n"
+                "KNOWLEDGE_BASE_URL=http://localhost:5173\n",
+                encoding="utf-8",
+            )
+            args = argparse.Namespace(project="all", env_file=env_file, config=manager.DEFAULT_CONFIG)
+            with mock.patch.dict(os.environ, {"TESTER_FULL_PROJECTS": "warehouse,knowledge", "TESTER_LOCAL_PORT_OFFSET": "10000"}), \
+                 mock.patch.object(manager, "tcp_ready", side_effect=lambda host, port: port == 5432):
+                with self.assertRaisesRegex(RuntimeError, r"local port 15173 is configured for both warehouse-web and knowledge-web"):
+                    manager.start(args)
 
     def test_product_dependency_closures_include_cross_product_services(self):
         manifest = json.loads((ROOT / "local-test-dependencies.json").read_text())

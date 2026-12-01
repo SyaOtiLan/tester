@@ -911,6 +911,28 @@ def start(args: argparse.Namespace) -> int:
     database_names = {}
     if "warehouse-webdav" in services and "warehouse-api" not in services:
         services.append("warehouse-api")
+    service_ports = {}
+    port_owners = {}
+    for name in services:
+        if name == "warehouse-webdav":
+            continue  # warehouse-api serves WebDAV on the same listener.
+        definition = config["services"][name]
+        url_key = definition.get("url_key")
+        port = ports[url_key] if url_key else definition.get("port")
+        if port is None:
+            continue
+        if not url_key and definition.get("kind") == "product-service":
+            port += int(os.environ.get("TESTER_LOCAL_PORT_OFFSET", "10000"))
+        if port in port_owners:
+            raise RuntimeError(f"local port {port} is configured for both {port_owners[port]} and {name}")
+        service_ports[name] = port
+        port_owners[port] = name
+        listening = tcp_ready("127.0.0.1", port)
+        if name in MIDDLEWARE_NAMES:
+            if not listening:
+                raise RuntimeError(f"middleware {name} is unavailable on local port {port}; start it first")
+        elif listening:
+            raise RuntimeError(f"local port {port} is already in use; stop the existing service before local-source testing")
     if "router-api" in services:
         database_names["router"] = f"tester_router_e2e_{secrets.token_hex(4)}"
     if "warehouse-api" in services:
@@ -970,25 +992,8 @@ def start(args: argparse.Namespace) -> int:
         "project-api", "knowledge-api", "knowledge-web", "orchestrator-api", "orchestrator-web",
     ))}
     services.sort(key=lambda name: order.get(name, 999))
-    middleware_names = {"postgresql", "redis", "mysql", "mailpit"}
-    for name in services:
-        if name not in middleware_names:
-            continue
-        middleware_port = config["services"][name]["port"]
-        if not tcp_ready("127.0.0.1", middleware_port):
-            raise RuntimeError(f"middleware {name} is unavailable on local port {middleware_port}; start it first")
     if "project-api" in services and os.environ.get("TESTER_LOCAL_ALLOW_DB_MIGRATIONS") != "1":
         raise RuntimeError("Project local startup applies database migrations; set TESTER_LOCAL_ALLOW_DB_MIGRATIONS=1 only after verifying its database is disposable")
-    for name in services:
-        if name in middleware_names:
-            continue
-        definition = config["services"].get(name, {})
-        url_key = definition.get("url_key")
-        port = ports.get(url_key) if url_key else definition.get("port")
-        if not url_key and definition.get("kind") == "product-service":
-            port = int(port) + int(os.environ.get("TESTER_LOCAL_PORT_OFFSET", "10000"))
-        if port and tcp_ready("127.0.0.1", int(port)):
-            raise RuntimeError(f"local port {port} is already in use; stop the existing service before local-source testing")
     started: list[dict] = []
     started_groups: set[str] = set()
     env = service_env(overrides)
@@ -1034,7 +1039,7 @@ def start(args: argparse.Namespace) -> int:
             local_databases.append({"engine": "warehouse-postgres", "name": database_names["warehouse"], "worktree": str(sources["warehouse"])})
 
         for name in services:
-            if name in middleware_names:
+            if name in MIDDLEWARE_NAMES:
                 continue
             group = name.split("-", 1)[0]
             if name in SOCIAL_BACKEND_SERVICES and group in started_groups:
@@ -1157,19 +1162,10 @@ def start(args: argparse.Namespace) -> int:
                 node_redirect_updates.append(update_node_identity_redirect(app_id, callback_url, node_database))
             if name == "node-api" and "chat" in projects:
                 configure_chat_backend_trust(sources, overrides)
-        for name in services:
-            if name in middleware_names:
+        for name, port in service_ports.items():
+            if name in MIDDLEWARE_NAMES:
                 continue
-            definition = config["services"].get(name, {})
-            url_key = definition.get("url_key")
-            if url_key:
-                endpoint = urlparse(overrides[url_key])
-                port = endpoint.port
-            else:
-                port = definition.get("port")
-            if not url_key and definition.get("kind") == "product-service":
-                port = int(port) + int(os.environ.get("TESTER_LOCAL_PORT_OFFSET", "10000"))
-            if port and not tcp_ready("127.0.0.1", int(port)):
+            if not tcp_ready("127.0.0.1", port):
                 raise RuntimeError(f"local service {name} is not ready on port {port}")
     except Exception:
         for item in reversed(started):
