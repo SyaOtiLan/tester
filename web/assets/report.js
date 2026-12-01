@@ -1,8 +1,12 @@
+import { enhanceSelect } from './select.js';
+
 const list = document.querySelector('#report-list');
 const message = document.querySelector('#page-message');
 const search = document.querySelector('#search');
 const projectFilter = document.querySelector('#project-filter');
 const statusFilter = document.querySelector('#status-filter');
+const projectSelect = enhanceSelect(projectFilter);
+const statusSelect = enhanceSelect(statusFilter);
 const resetButton = document.querySelector('#reset-filters');
 
 let reports = [];
@@ -206,6 +210,8 @@ resetButton.addEventListener('click', () => {
   search.value = '';
   projectFilter.value = '';
   statusFilter.value = '';
+  projectSelect.refresh();
+  statusSelect.refresh();
   render();
   search.focus();
 });

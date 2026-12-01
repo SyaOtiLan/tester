@@ -28,6 +28,107 @@ select {
   color: var(--ink);
 }
 
+.select-control {
+  position: relative;
+  min-width: 0;
+}
+
+.select-control-native {
+  display: none;
+}
+
+.select-control-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 12px;
+  background: var(--control-bg);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.select-control-trigger::after {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: '';
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.select-control-trigger[aria-expanded='true'] {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mint) 20%, transparent);
+}
+
+.select-control-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.select-control-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 7px);
+  right: 0;
+  left: 0;
+  display: grid;
+  max-height: min(320px, var(--select-menu-max-height, 320px));
+  gap: 3px;
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid #526a78;
+  border-radius: 8px;
+  background: #142430;
+  box-shadow: 0 12px 28px #0007;
+  transform-origin: top center;
+  animation: select-menu-open 120ms ease-out;
+}
+
+.select-control-menu[hidden] {
+  display: none;
+}
+
+.select-control-option {
+  width: 100%;
+  min-height: 38px;
+  justify-content: flex-start;
+  padding: 8px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.select-control-option:hover,
+.select-control-option[aria-selected='true'] {
+  border-color: #42645e;
+  background: #1d3b38;
+  color: var(--mint);
+}
+
+.select-control-option:focus-visible {
+  outline: 2px solid var(--control-ring);
+  outline-offset: -2px;
+}
+
+@keyframes select-menu-open {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scaleY(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
 input::placeholder {
   color: #8ea2ad;
   opacity: 1;
@@ -99,5 +200,8 @@ button:disabled,
   button,
   .button {
     transition: none;
+  }
+  .select-control-menu {
+    animation: none;
   }
 }
