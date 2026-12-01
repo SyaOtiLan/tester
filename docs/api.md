@@ -37,7 +37,7 @@
 
 ## 与社区规范的对照
 
-社区接口规范要求新路径采用 `/api/v<version>/<category>/<resource>`，动作使用 `:action`，并为已有接口保留兼容迁移空间。现有路径和响应字段以 OpenAPI 为准。 [社区接口规范](https://github.com/yeying-community/book/blob/main/yeying/specification/API_SPECIFICATION.md)
+社区接口规范要求新路径采用 `/api/v<version>/<category>/<resource>`，动作使用 `:action`，并为已有接口保留兼容迁移空间。现有路径和响应字段以 OpenAPI 为准。 [社区接口规范](https://github.com/yeying-community/book/blob/main/yeying/specification/API.md)
 
 | 规范项 | 现状 | 后续变更的验收要求 |
 | --- | --- | --- |

@@ -27,7 +27,7 @@ test(localizedTitle('【构建配置 / DATA】 BK-DATA-034 VitePress 阅读器�
       timeout: 110_000,
     });
     expect(readFileSync(join(output, 'index.html'), 'utf8')).toContain('<html');
-    expect(readFileSync(join(output, 'yeying/specification/API_SPECIFICATION.html'), 'utf8')).toContain('<html');
+    expect(readFileSync(join(output, 'yeying/specification/API.html'), 'utf8')).toContain('<html');
   } finally {
     rmSync(output, { recursive: true, force: true });
   }
