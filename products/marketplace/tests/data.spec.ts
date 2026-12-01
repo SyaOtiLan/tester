@@ -6,7 +6,9 @@
  * See docs/test-cases/marketplace.md for the per-case 前置条件/步骤/预期结果.
  */
 import { localizedTitle } from '../../../shared/title';
-import { existsSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve, basename } from 'node:path';
 import { test, expect } from '../fixtures';
 import {
@@ -407,14 +409,52 @@ test(localizedTitle("【引用与资源完整性 / DATA】 MP-DATA-041 permissio
   }
 });
 
+function buildCatalogWithExternalAssets() {
+  const root = mkdtempSync(resolve(tmpdir(), 'tester-marketplace-assets-'));
+  const directory = resolve(root, 'skills', 'external-assets');
+  const instructions = '# Instructions\nUse this skill to exercise the catalog builder.\n';
+  const skill = {
+    schemaVersion: '1.0',
+    id: 'external-assets',
+    version: '1.0.0',
+    name: 'Marketplace fixture',
+    launch: { type: 'chat' },
+    icon: { type: 'url', value: 'https://example.com/icon.png' },
+    instructions: { type: 'file', path: 'INSTRUCTIONS.md' },
+  };
+  try {
+    mkdirSync(directory, { recursive: true });
+    mkdirSync(resolve(root, 'tools'));
+    writeFileSync(resolve(directory, 'en.json'), JSON.stringify(skill));
+    writeFileSync(resolve(directory, 'README.md'), '# Fixture\n\n### Configuration\n\n[中文](README_CN.md)\n');
+    writeFileSync(resolve(directory, 'README_CN.md'), '# 测试夹具\n\n### 配置\n\n[English](README.md)\n');
+    writeFileSync(resolve(directory, skill.instructions.path), instructions);
+    execFileSync(process.execPath, [abs('scripts/build.mjs')], { cwd: root, timeout: 10_000 });
+    const index = JSON.parse(readFileSync(resolve(root, 'index.json'), 'utf8'));
+    expect(index).toEqual([expect.objectContaining({ id: skill.id, path: 'skills/external-assets/en.json' })]);
+    const packages = JSON.parse(readFileSync(resolve(root, 'packages.json'), 'utf8'));
+    expect(packages.en).toEqual([expect.objectContaining({ id: skill.id })]);
+    const [builtSkill] = packages.en;
+    const entryDirectory = resolve(root, index[0].path, '..');
+    return {
+      icon: builtSkill.icon,
+      instructions: builtSkill.instructions,
+      instructionsContent: readFileSync(resolve(entryDirectory, builtSkill.instructions.path), 'utf8'),
+      fixture: { ...skill, instructionsContent: instructions },
+    };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 test(localizedTitle("【引用与资源完整性 / DATA】 MP-DATA-042 icon.type=url 时 value 可解析", "MP-DATA-042 icon.type=url has a well-formed URL value"), () => {
-  let seen = 0;
+  const built = buildCatalogWithExternalAssets();
+  expect(built.icon).toEqual(built.fixture.icon);
+  expect(new URL(built.icon.value).protocol).toBe('https:');
   for (const { pkg } of allSkillPackages()) {
     if (pkg.icon?.type !== 'url') continue;
-    seen++;
     expect(() => new URL(pkg.icon.value), `skill ${label(pkg)} icon url`).not.toThrow();
   }
-  test.skip(seen === 0, 'no icon.type=url skills (future data guard)');
 });
 
 test(localizedTitle("【引用与资源完整性 / DATA】 MP-DATA-043 icon.type=emoji 时 value 为合法 unicode 码点", "MP-DATA-043 icon.type=emoji has a valid unicode code point value"), () => {
@@ -434,16 +474,16 @@ test(localizedTitle("【引用与资源完整性 / DATA】 MP-DATA-043 icon.type
 });
 
 test(localizedTitle("【引用与资源完整性 / DATA】 MP-DATA-044 instructions.type=file 时 path 指向存在文件", "MP-DATA-044 instructions.type=file path points to an existing file"), () => {
-  let seen = 0;
+  const built = buildCatalogWithExternalAssets();
+  expect(built.instructions).toEqual(built.fixture.instructions);
+  expect(built.instructionsContent).toBe(built.fixture.instructionsContent);
   for (const { pkg } of allSkillPackages()) {
     if (pkg.instructions?.type !== 'file') continue;
-    seen++;
     // Resolve relative to the skill package directory when known, else repo root.
     const idxEntry = readIndex().find((e) => e.id === pkg.id);
     const base = idxEntry ? resolve(repoPath(), idxEntry.path, '..') : repoPath();
     expect(existsSync(resolve(base, pkg.instructions.path)), `dangling instruction file`).toBe(true);
   }
-  test.skip(seen === 0, 'all instructions are inline (future data guard)');
 });
 
 test(localizedTitle("【引用与资源完整性 / DATA】 MP-DATA-045 npx @yeying-community 包有本地源码", "MP-DATA-045 npx @yeying-community tool packages have local source"), () => {
