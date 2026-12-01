@@ -103,15 +103,15 @@ test.describe(localizedTitle("【dashboard nav】项目仪表板和导航 (P1)�
     await seedUiSession(page, baseURL!);
     await expect(page.getByText('以下是你当前的任务统计数据')).toBeVisible({ timeout: 20_000 });
 
-    // No navigation event fires for an in-SPA route change; assert the hash
-    // route changes and the calendar entry becomes active.
+    // The browser deployment uses history routes. The desktop client uses hash routes.
     await page.getByText('日历', { exact: true }).first().click();
-    await page.waitForURL(/#\/manage\/calendar/, { timeout: 10_000 });
-    await expect(page.locator('.active', { hasText: '日历' }).first()).toBeVisible();
+    await expect(page).toHaveURL(/\/manage\/calendar(?:[?#]|$)/, { timeout: 10_000 });
+    await expect(page.locator('.menu-base li.active').filter({ hasText: '日历' })).toBeVisible();
 
     // Switching back to the dashboard is also in-place.
     await page.getByText('仪表盘', { exact: true }).first().click();
-    await page.waitForURL(/#\/manage\/dashboard/, { timeout: 10_000 });
+    await expect(page).toHaveURL(/\/manage\/dashboard(?:[?#]|$)/, { timeout: 10_000 });
+    await expect(page.locator('.menu-base li.active').filter({ hasText: '仪表盘' })).toBeVisible();
   });
 
   // PJ-032 侧栏项目列表渲染并可进入项目
@@ -124,7 +124,7 @@ test.describe(localizedTitle("【dashboard nav】项目仪表板和导航 (P1)�
     const entry = page.getByText(name, { exact: true }).first();
     await entry.waitFor({ state: 'visible', timeout: 20_000 });
     await entry.click();
-    await page.waitForURL(new RegExp(`#/manage/project/${pid}`), { timeout: 15_000 });
+    await expect(page).toHaveURL(new RegExp(`/manage/project/${pid}(?:[?#]|$)`), { timeout: 15_000 });
   });
 
   // PJ-034 主菜单下拉展现设置/工作报告等入口
