@@ -27,6 +27,7 @@ import tempfile
 import time
 from urllib.parse import unquote, urlparse, urlunparse
 from urllib.request import urlopen
+from uuid import uuid4
 
 from local_test_readiness import DEFAULT_CONFIG, LOOPBACK_HOSTS, read_env, select_projects
 
@@ -58,26 +59,33 @@ def tcp_ready(host: str, port: int, timeout: float = 1.0) -> bool:
         return False
 
 
-def private_yaml_copy(source: Path, target: Path, updates: dict[str, dict[str, str | int]]) -> None:
+def private_yaml_copy(source: Path, target: Path, updates: dict[str, dict[str, str | int | list[str]]]) -> None:
     """Change selected config keys while preserving all other private settings."""
     lines = source.read_text(encoding="utf-8").splitlines()
     for section, values in updates.items():
-        header = next((index for index, line in enumerate(lines) if re.match(rf"^{re.escape(section)}:\s*(?:#.*)?$", line)), None)
-        if header is None:
-            raise RuntimeError(f"required local config section is missing: {section}")
-        end = next((index for index in range(header + 1, len(lines)) if re.match(r"^\S[^:]*:\s*(?:#.*)?$", lines[index])), len(lines))
-        insertion = []
+        start, end, indent = 0, len(lines), ""
+        for part in section.split("."):
+            header = next((index for index in range(start, end)
+                           if re.match(rf"^{indent}{re.escape(part)}:\s*(?:#.*)?$", lines[index])), None)
+            if header is None:
+                raise RuntimeError(f"required local config section is missing: {section}")
+            start = header + 1
+            end = next((index for index in range(start, end) if re.match(rf"^{indent}[^\s#]", lines[index])), end)
+            indent += "  "
         for key, value in values.items():
-            match_at = next((index for index in range(header + 1, end) if re.match(rf"^\s+{re.escape(key)}:\s*", lines[index])), None)
-            indent = "  "
-            encoded = json.dumps(value)
-            rendered = f"{indent}{key}: {encoded}"
+            match_at = next((index for index in range(start, end)
+                             if re.match(rf"^{indent}{re.escape(key)}:\s*", lines[index])), None)
+            rendered = f"{indent}{key}: {json.dumps(value)}"
             if match_at is None:
-                insertion.append(rendered)
+                lines.insert(start, rendered)
+                end += 1
             else:
-                indent = lines[match_at][:len(lines[match_at]) - len(lines[match_at].lstrip())]
-                lines[match_at] = f"{indent}{key}: {encoded}"
-        lines[header + 1:header + 1] = insertion
+                value_end = match_at + 1
+                if isinstance(value, list):
+                    while value_end < end and re.match(rf"^{indent}\s*-\s", lines[value_end]):
+                        value_end += 1
+                lines[match_at:value_end] = [rendered]
+                end -= value_end - match_at - 1
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     target.chmod(0o600)
@@ -220,11 +228,12 @@ def drop_warehouse_test_database(database: str, worktree: Path | None = None) ->
             shutil.rmtree(data_dir)
 
 
-def node_test_database(database: str, sql: str) -> None:
+def node_test_database(database: str, sql: str, *, connect_to_fixture: bool = False) -> None:
     if not re.fullmatch(r"tester_node_e2e_[a-f0-9]{16}", database):
         raise RuntimeError("invalid isolated Node database name")
     result = subprocess.run(
-        ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -c "$1"', "sh", sql],
+        ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1 -c "$2"',
+         "sh", database if connect_to_fixture else "postgres", sql],
         capture_output=True,
         text=True,
         timeout=30,
@@ -324,11 +333,16 @@ def seed_warehouse_fixture_user(source_config: Path, database: str, username: st
 
 
 def router_identity_application_insert_sql(app_id: str, callback_url: str) -> str:
-    """Build a minimal identity client row for the disposable Node test database."""
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", app_id):
         raise RuntimeError("Node identity app id is not a UUID")
     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{2,5}/api/v1/public/oauth/identity/callback", callback_url):
         raise RuntimeError("local Router identity callback must target loopback")
+    return node_identity_application_insert_sql(app_id, callback_url, "router", {})
+
+
+def node_identity_application_insert_sql(app_id: str, callback_url: str, product: str, policy: dict[str, list[dict[str, str]]]) -> str:
+    """Build an identity client row for the disposable Node test database."""
+    name = f"Tester {product.title()} E2E"
     columns = (
         "uid, did, version, owner, owner_name, network, address, name, description, code, "
         "location, service_codes, redirect_uris, ucan_audience, ucan_capabilities, avatar, "
@@ -336,20 +350,20 @@ def router_identity_application_insert_sql(app_id: str, callback_url: str) -> st
     )
     values = (
         sql_quote(app_id),
-        sql_quote("did:yeying:tester:router-e2e"),
+        sql_quote(f"did:yeying:tester:{product}-e2e"),
         "1",
         sql_quote("0x0000000000000000000000000000000000000001"),
-        sql_quote("Tester Router E2E"),
+        sql_quote(name),
         sql_quote("local-e2e"),
         sql_quote("0x0000000000000000000000000000000000000001"),
-        sql_quote("Tester Router E2E"),
-        sql_quote("Ephemeral identity client for local Router E2E"),
-        sql_quote("tester-router-e2e"),
+        sql_quote(name),
+        sql_quote(f"Ephemeral identity client for local {product.title()} E2E"),
+        sql_quote(f"tester-{product}-e2e"),
         sql_quote(""),
         sql_quote("[]"),
         sql_quote(callback_url),
-        sql_quote(""),
-        sql_quote(""),
+        sql_quote(json.dumps(list(policy)) if policy else ""),
+        sql_quote(json.dumps(policy) if policy else ""),
         sql_quote(""),
         sql_quote(""),
         sql_quote(""),
@@ -359,6 +373,49 @@ def router_identity_application_insert_sql(app_id: str, callback_url: str) -> st
         "true",
     )
     return f"INSERT INTO node.applications ({columns}) VALUES ({', '.join(values)})"
+
+
+def configure_chat_identity(database: str, urls: dict[str, str]) -> dict[str, str]:
+    app_id = str(uuid4())
+    callback_url = urls["CHAT_BASE_URL"] + "/central-ucan-callback.html"
+    capability = f"app:all:{app_id}"
+    router_url = urls["ROUTER_BASE_URL"]
+    warehouse_url = urls["WAREHOUSE_WEBDAV_URL"]
+    policy = {
+        f"did:web:{urlparse(router_url).netloc}": [{"with": capability, "can": "invoke"}],
+        f"did:web:{urlparse(warehouse_url).netloc}": [{"with": capability, "can": action} for action in ("read", "write")],
+    }
+    node_test_database(database, node_identity_application_insert_sql(app_id, callback_url, "chat", policy), connect_to_fixture=True)
+    return {
+        "CHAT_APPLICATION_UID": app_id,
+        "CENTRAL_UCAN_AUTH_BASE_URL": urls["NODE_API_URL"],
+        "CENTRAL_UCAN_REDIRECT_URI": callback_url,
+        "ROUTER_BACKEND_URL": router_url,
+        "WEBDAV_BACKEND_BASE_URL": warehouse_url,
+    }
+
+
+def configure_chat_backend_trust(sources: dict[str, Path], urls: dict[str, str]) -> None:
+    node_url = urls["NODE_API_URL"]
+    with urlopen(f"{node_url}/api/v1/public/auth/central/issuer", timeout=10) as response:
+        issuer = json.load(response)["data"]
+    issuer_did = issuer.get("issuerDid", "")
+    if not issuer.get("ready") or not re.fullmatch(r"did:key:z[1-9A-HJ-NP-Za-km-z]+", issuer_did):
+        raise RuntimeError("local Node cannot issue the UCAN required by Chat")
+    router_config = sources["router"] / "config.yaml"
+    private_yaml_copy(router_config, router_config, {"ucan": {
+        "aud": f"did:web:{urlparse(urls['ROUTER_BASE_URL']).netloc}", "trusted_issuer_dids": [issuer_did],
+    }})
+    warehouse_config = sources["warehouse"] / "config.yaml"
+    private_yaml_copy(warehouse_config, warehouse_config, {
+        "web3.ucan": {
+            "audience": f"did:web:{urlparse(urls['WAREHOUSE_WEBDAV_URL']).netloc}",
+            "trusted_issuer_dids": [issuer_did],
+        },
+        "cors": {
+            "allowed_origins": [urls["CHAT_BASE_URL"], urls["WAREHOUSE_BASE_URL"]],
+        },
+    })
 
 
 def update_node_identity_redirect(app_id: str, callback_url: str, database: str) -> dict[str, str | bool]:
@@ -477,12 +534,14 @@ def node_web_origin(port: int) -> str:
     return f"http://localhost:{port}"
 
 
-def write_node_runtime_config(original_config: Path, worktree_config: Path, api_port: int, web_port: int) -> None:
+def write_node_runtime_config(original_config: Path, worktree_config: Path, api_port: int, web_port: int, chat_port: int | None = None) -> None:
     """Keep Node issuer identity and browser authorization URLs on local ports."""
     worktree_config.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     api_origin = f"http://127.0.0.1:{api_port}"
     web_origin = node_web_origin(web_port)
     origins = [web_origin, f"http://127.0.0.1:{web_port}"]
+    if chat_port is not None:
+        origins.append(f"http://127.0.0.1:{chat_port}")
     worktree_config.write_text(
         "const source = require(" + json.dumps(str(original_config)) + ");\n"
         "const origins = " + json.dumps(origins) + ";\n"
@@ -529,7 +588,7 @@ def overlay_runtime_configuration(project: str, original: Path, worktree: Path, 
                 target.symlink_to(source)
     if project == "node" and (original / "config.js").is_file():
         write_node_runtime_config(
-            original / "config.js", worktree / "config.js", ports["NODE_API_URL"], ports["NODE_BASE_URL"]
+            original / "config.js", worktree / "config.js", ports["NODE_API_URL"], ports["NODE_BASE_URL"], ports["CHAT_BASE_URL"]
         )
     if project == "node":
         server_source = worktree / "src/server.ts"
@@ -986,6 +1045,7 @@ def start(args: argparse.Namespace) -> int:
                         cwd=cwd, env=process_env, stdout=stream, stderr=subprocess.STDOUT, check=True,
                     )
             if name == "chat-web":
+                process_env.update(configure_chat_identity(node_database, overrides))
                 skill_log = (logs / "chat-skill-build.log").open("a", encoding="utf-8")
                 try:
                     subprocess.run(
@@ -1051,6 +1111,8 @@ def start(args: argparse.Namespace) -> int:
                 callback_url = yaml_scalar(sources["router"] / "config.yaml", "identity", "callback_url")
                 app_id = yaml_scalar(sources["router"] / "config.yaml", "identity", "app_id")
                 node_redirect_updates.append(update_node_identity_redirect(app_id, callback_url, node_database))
+            if name == "node-api" and "chat" in projects:
+                configure_chat_backend_trust(sources, overrides)
         for name in services:
             if name in middleware_names:
                 continue

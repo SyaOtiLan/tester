@@ -54,6 +54,8 @@ Book 源码批次会为 `reader/` 安装依赖，并校验 VitePress 生成的�
 
 Orchestrator 源码批次会从本轮 Node API 下载公开的 issuer metadata 和 JWKS，在批次私有目录生成信任包。启动器使用 `orchestrator-init-db` 对批次专用的 SQLite 数据库应用迁移。登录用例使用真实钱包扩展，通过 Mailpit 接收本轮 Node 发送的验证码，并由 Orchestrator 校验钱包出示的身份凭证。Project 和 Social 使用环境中已配置的数据库，启动前须确认库用途、账号和迁移状态。
 
+Chat 源码批次在隔离的 Node 数据库登记随机应用 UID 和本轮回调地址，并按本轮 Router 与 Warehouse 地址签发 UCAN。启动器更新两个后端的私有工作树配置，并让 Warehouse 接受本轮 Chat 的浏览器来源。钱包登录用例验证真实授权码兑换和工作区初始化。调用实际模型的用例仍需要可用的模型、路由和账号额度。
+
 ## 操作步骤
 
 在 Tester checkout 中先检查依赖：

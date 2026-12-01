@@ -40,8 +40,8 @@
       "services": ["postgresql", "warehouse-api", "warehouse-webdav", "warehouse-admin", "warehouse-web"]
     },
     "chat": {
-      "repositories": ["chat", "router", "warehouse"],
-      "services": ["postgresql", "redis", "chat-web", "router-api", "warehouse-webdav"]
+      "repositories": ["chat", "node", "wallet", "router", "warehouse"],
+      "services": ["postgresql", "redis", "mailpit", "node-api", "chat-web", "router-api", "warehouse-webdav"]
     },
     "social": {
       "repositories": ["social"],
