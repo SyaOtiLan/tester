@@ -127,12 +127,19 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [authenticated, did, csrf, role]
+                required: [authenticated, did, csrf, role, status, username, email, wallet_address, requested_at, approved_at, last_login_at]
                 properties:
                   authenticated: {const: true}
                   did: {type: string}
                   csrf: {type: string}
                   role: {$ref: '#/components/schemas/UserRole'}
+                  status: {enum: [active]}
+                  username: {type: string}
+                  email: {$ref: '#/components/schemas/NullableString'}
+                  wallet_address: {$ref: '#/components/schemas/NullableString'}
+                  requested_at: {type: string, format: date-time}
+                  approved_at: {$ref: '#/components/schemas/NullableString'}
+                  last_login_at: {$ref: '#/components/schemas/NullableString'}
         '401':
           description: 未登录、会话无效或账号已停用
           content:

@@ -23,6 +23,7 @@ The production build is written to `dist/` and uses `/` as its base path. The `t
 ## Pages
 
 - `index.html`: wallet login and test controls.
+- `user.html`: wallet profile, member access management, and analysis-token administration.
 - `cases.html`: test-case mind map.
 - `architecture.html`: project and dependency map.
 - `assets/`: page styles and browser modules.

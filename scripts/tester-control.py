@@ -246,7 +246,7 @@ def list_users() -> list[dict]:
 
 
 def verify_wallet_presentation(presentation: dict, audience: str, nonce: str,
-                               trusted_document: dict | None = None) -> str:
+                               trusted_document: dict | None = None) -> dict:
     """Verify wallet proofs with Node's built-in Ed25519 implementation."""
     node = os.environ.get("TESTER_NODE_BIN", "node")
     if not os.path.isabs(node):
@@ -262,7 +262,7 @@ def verify_wallet_presentation(presentation: dict, audience: str, nonce: str,
     if result.returncode:
         raise ValueError("钱包身份验证失败")
     value = json.loads(result.stdout)
-    return str(value.get("did", ""))
+    return value
 
 
 CASE_FIELD_NAMES = {
@@ -1126,7 +1126,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_reply(401, {"authenticated": False})
                 return
             _, session, user = current
-            self.json_reply(200, {"authenticated": True, "did": session["did"], "csrf": session["csrf"], "role": user["role"]})
+            self.json_reply(200, {
+                "authenticated": True,
+                "did": session["did"],
+                "csrf": session["csrf"],
+                "role": user["role"],
+                "status": user["status"],
+                "username": user["display_name"],
+                "email": user.get("email"),
+                "wallet_address": user.get("wallet_address"),
+                "requested_at": user["requested_at"],
+                "approved_at": user.get("approved_at"),
+                "last_login_at": user.get("last_login_at"),
+            })
             return
         if path == "/api/auth/users":
             current = self.current_session()
@@ -1267,13 +1279,22 @@ class Handler(BaseHTTPRequestHandler):
                 claimed_did = str(presentation.get("holder", ""))
                 user = find_user(claimed_did)
                 trusted_document = json.loads(user["identity_document"]) if user and user.get("identity_document") else None
-                did = verify_wallet_presentation(presentation, login["audience"], login["nonce"], trusted_document)
+                verified_profile = verify_wallet_presentation(presentation, login["audience"], login["nonce"], trusted_document)
+                if isinstance(verified_profile, str):
+                    did = verified_profile
+                    verified_profile = {"did": did}
+                else:
+                    did = verified_profile["did"]
+                username = str(verified_profile.get("username", "")).strip()
+                email = str(verified_profile.get("email", "")).strip()
+                wallet_address = str(verified_profile.get("wallet_address", "")).strip()
                 if user is None:
                     identity_document = json.dumps(presentation["identityDocument"], ensure_ascii=False, separators=(",", ":"))
                     with open_auth_database() as database:
                         database.execute(
-                            "INSERT OR IGNORE INTO tester_users(did,identity_document,display_name,role,status,requested_at) VALUES(?,?,?,'member','pending',?)",
-                            (did, identity_document, did[-10:], now()),
+                            """INSERT OR IGNORE INTO tester_users(did,identity_document,display_name,email,wallet_address,role,status,requested_at)
+                               VALUES(?,?,?,?,?,'member','pending',?)""",
+                            (did, identity_document, username or did[-10:], email or None, wallet_address or None, now()),
                         )
                     self.json_reply(403, {"code": 1, "message": "账号等待管理员审批", "data": {"did": did}})
                     return
@@ -1288,7 +1309,12 @@ class Handler(BaseHTTPRequestHandler):
                     with open_auth_database() as database:
                         database.execute("UPDATE tester_users SET identity_document=? WHERE did=? AND role='admin' AND identity_document IS NULL", (identity_document, did))
                 with open_auth_database() as database:
-                    database.execute("UPDATE tester_users SET last_login_at=? WHERE did=? AND status='active'", (now(), did))
+                    database.execute(
+                        """UPDATE tester_users SET display_name=CASE WHEN ?<>'' THEN ? ELSE display_name END,
+                           email=COALESCE(NULLIF(?,''),email),wallet_address=COALESCE(NULLIF(?,''),wallet_address),last_login_at=?
+                           WHERE did=? AND status='active'""",
+                        (username, username, email, wallet_address, now(), did),
+                    )
                 token = secrets.token_urlsafe(48)
                 session = {"did": did, "csrf": secrets.token_urlsafe(32), "expires_at": time.time() + SESSION_TTL_SECONDS}
                 with AUTH_MUTEX:

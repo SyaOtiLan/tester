@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101d29" />
+    <link rel="icon" href="data:," />
+    <title>用户中心 · Tester</title>
+    <link rel="stylesheet" href="/assets/control.css" />
+    <link rel="stylesheet" href="/assets/controls.css" />
+    <link rel="stylesheet" href="/assets/user.css" />
+  </head>
+  <body>
+    <main class="user-page">
+      <header class="top">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">T</span>
+          <span>Tester</span>
+        </a>
+        <nav aria-label="主导航">
+          <a href="/">质量控制台</a>
+          <a href="/report/">报告中心</a>
+          <a href="/cases">用例脑图</a>
+          <a href="/architecture">依赖关系</a>
+          <a href="/user" id="account-link" class="account-link" aria-current="page">用户中心</a>
+        </nav>
+      </header>
+
+      <section class="user-heading">
+        <div>
+          <p class="eyebrow">账号与访问</p>
+          <h1>用户中心</h1>
+          <p class="muted">查看钱包身份与 Tester 访问权限。</p>
+        </div>
+        <button id="logout" class="button button-quiet" type="button">退出登录</button>
+      </section>
+
+      <p id="user-message" class="feedback" role="status" aria-live="polite"></p>
+
+      <section id="profile" class="profile-panel" hidden aria-labelledby="profile-title">
+        <div class="profile-intro">
+          <div class="avatar" id="avatar" aria-hidden="true"></div>
+          <div>
+            <h2 id="profile-title"></h2>
+            <span id="role-badge" class="role-badge"></span>
+          </div>
+        </div>
+        <dl class="profile-details">
+          <div><dt>钱包身份 DID</dt><dd id="profile-did"></dd></div>
+          <div><dt>用户名</dt><dd id="profile-username"></dd></div>
+          <div><dt>邮箱</dt><dd id="profile-email"></dd></div>
+          <div><dt>钱包地址</dt><dd id="profile-wallet"></dd></div>
+          <div><dt>申请时间</dt><dd id="profile-requested"></dd></div>
+          <div><dt>最近登录</dt><dd id="profile-login"></dd></div>
+        </dl>
+      </section>
+
+      <section id="admin-area" class="admin-area" hidden>
+        <div class="section-heading">
+          <div><p class="eyebrow">管理员操作</p><h2>成员与 Token 管理</h2></div>
+        </div>
+        <div class="admin-grid">
+          <article class="admin-panel">
+            <div class="panel-heading">
+              <div><h3>成员授权</h3><p class="muted">批准或撤销社区成员的 Tester 访问权限。</p></div>
+              <button id="refresh-members" class="button button-quiet" type="button">刷新</button>
+            </div>
+            <p id="member-status" class="panel-message" role="status" aria-live="polite"></p>
+            <div id="member-list" class="member-list"></div>
+          </article>
+
+          <article class="admin-panel token-panel">
+            <div class="panel-heading">
+              <div><h3>Skill 分析 Token</h3><p class="muted">只读 Token 可查询 Tester 测试分析接口。</p></div>
+            </div>
+            <form id="token-form">
+              <label for="token-label">名称
+                <input id="token-label" name="label" required maxlength="80" placeholder="例如质量周报" />
+              </label>
+              <label for="token-days">有效天数
+                <input id="token-days" name="days" type="number" min="1" max="90" value="30" required />
+              </label>
+              <button class="button button-primary" type="submit">生成 Token</button>
+            </form>
+            <div id="token-secret" class="token-secret" hidden>
+              <label for="token-value">新 Token 仅显示一次</label>
+              <div><input id="token-value" type="text" readonly autocomplete="off" spellcheck="false" /><button id="copy-token" class="button button-quiet" type="button">复制</button></div>
+            </div>
+            <p id="token-status" class="panel-message" role="status" aria-live="polite"></p>
+            <div id="token-list" class="token-list"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/assets/session.js"></script>
+    <script type="module" src="/assets/user.js"></script>
+  </body>
+</html>

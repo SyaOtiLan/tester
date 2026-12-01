@@ -7,7 +7,7 @@
 | 分类 | 调用方 | 路径 | 鉴权 |
 | --- | --- | --- | --- |
 | public | Web 登录 | `/api/auth/identity/login/{session,verify}` | 同源 Origin，校验一次性挑战及钱包凭证 |
-| public | Tester Web | `/api/auth/status`、`/api/auth/logout`、`/api/cases`、`/api/overview`、`/api/status`、`/api/run`、`/api/reports`、`/api/reports/files/{relative_path}` | 钱包会话。POST 同时校验 Origin 与 `X-Tester-CSRF` |
+| public | Tester Web | `/api/auth/status`、`/api/auth/logout`、`/api/cases`、`/api/overview`、`/api/status`、`/api/run`、`/api/reports`、`/api/reports/files/{relative_path}` | 钱包会话。状态响应提供当前用户的已验证资料。POST 同时校验 Origin 与 `X-Tester-CSRF` |
 | public | Web 依赖关系图 | `/api/architecture` | 允许匿名读取 |
 | public | Marketplace 的 `yeying-tester` Skill | `/api/v1/analysis/…` | 管理员签发的只读 Bearer Token |
 | admin | Tester 管理员 | `/api/auth/users…`、`/api/auth/analysis-tokens…` | 有效钱包会话及管理员角色。POST 同时校验 Origin 与 `X-Tester-CSRF` |

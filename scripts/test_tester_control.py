@@ -662,7 +662,7 @@ class TesterControlTests(unittest.TestCase):
         control.migrate_auth_database()
         with control.open_auth_database() as database:
             migrations = database.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
-        self.assertEqual([row[0] for row in migrations], [1, 2, 3])
+            self.assertEqual([row[0] for row in migrations], [1, 2, 3, 4])
         admin_did = self.admin_did
         member_did = "did:yeying:wid_" + "b" * 32
         admin_document = {"id": admin_did, "version": 1, "revision": 1, "controllers": [], "proof": {}}
@@ -685,7 +685,12 @@ class TesterControlTests(unittest.TestCase):
         self.assertEqual(len(topology["nodes"]), 34)
         self.assertIn("svc-node-web", {node["id"] for node in topology["nodes"]})
 
-        with patch.object(control, "verify_wallet_presentation", return_value=admin_did) as verify:
+        with patch.object(control, "verify_wallet_presentation", return_value={
+            "did": admin_did,
+            "username": "tester-admin",
+            "email": "admin@example.test",
+            "wallet_address": "0x1111111111111111111111111111111111111111",
+        }) as verify:
             session_request = Request(base + "/api/auth/identity/login/session", data=b"{}", method="POST", headers=origin)
             with urlopen(session_request, timeout=2) as response:
                 login = json.load(response)["data"]
@@ -705,6 +710,9 @@ class TesterControlTests(unittest.TestCase):
                 auth = json.load(response)
             self.assertEqual(auth["did"], admin_did)
             self.assertEqual(auth["role"], "admin")
+            self.assertEqual(auth["username"], "tester-admin")
+            self.assertEqual(auth["email"], "admin@example.test")
+            self.assertEqual(auth["wallet_address"], "0x1111111111111111111111111111111111111111")
             self.assertTrue(auth["csrf"])
 
             users_request = Request(base + "/api/auth/users", headers={"Cookie": cookie})
