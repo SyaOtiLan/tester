@@ -15,7 +15,7 @@
  */
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor, envFor } from '../fixtures';
-import { newSiweIdentity } from '../helpers/auth';
+import { befriend, newSiweIdentity, platformCtx, type Envelope } from '../helpers/auth';
 import { seedSession } from '../helpers/session';
 
 const spaURL = () => envFor('social')['SOCIAL_WEB_URL'];
@@ -141,31 +141,52 @@ test(localizedTitle("【前端导航与聊天界面 / E2E】 SO-UI-016 退出登
   expect(token).toBeNull();
 });
 
-// SO-UI-018 (P1) — send image/file/voice message.
-// DEGRADED SKIP: voice messages require live microphone capture (getUserMedia),
-// unavailable in headless e2e; image/file send is a multi-step toolbar +
-// file-chooser UI flow. The underlying upload contract is covered by
-// SO-API-056 / SO-API-057 (both real-green).
-test(localizedTitle("【前端导航与聊天界面 / E2E】 SO-UI-018 发送图片/文件/语音消息", "SO-UI-018 send image/file/voice message"), async () => {
-  test.skip(
-    true,
-    'Voice send needs a real microphone (getUserMedia) not available headless; ' +
-      'the image/file upload contract is covered by SO-API-056 / SO-API-057.',
-  );
-});
+test(localizedTitle("【前端导航与聊天界面 / UI】 SO-UI-019 群聊 @ 成员", "SO-UI-019 group chat @ member"), async ({ page }) => {
+  skipIfNoStack();
+  test.slow();
+  const owner = await newSiweIdentity(platformURL()!, identityURL()!);
+  const member = await newSiweIdentity(platformURL()!, identityURL()!);
+  await befriend(platformURL()!, owner, member);
+  const ctx = await platformCtx(platformURL()!, owner.login.accessToken);
+  const groupName = `mention-${Date.now().toString(36)}`;
+  let groupId: number | undefined;
+  try {
+    const created = (await (await ctx.post('/group/create', { data: { name: groupName } })).json()) as Envelope<{ id: number }>;
+    expect(created.code).toBe(200);
+    groupId = created.data.id;
+    const invite = await ctx.post('/group/invite', { data: { groupId, friendIds: [member.userId] } });
+    expect((await invite.json()).code).toBe(200);
+    const roster = (await (await ctx.get(`/group/members/${groupId}`)).json()) as Envelope<{ userId: number; showNickName: string }[]>;
+    expect(roster.code).toBe(200);
+    const memberName = roster.data.find((row) => row.userId === member.userId)?.showNickName;
+    expect(memberName).toBeTruthy();
 
-// SO-UI-019 (P2) — group chat @-mention a member.
-// DEGRADED SKIP: the ChatAtBox popup is backed by the group member roster, which
-// the SPA loads over the IM WebSocket (`/ws`). That handshake does not complete
-// in this environment, so the `@`-triggered `.chat-at-box` renders empty and
-// stays hidden — the member picker cannot be driven. The @-message contract
-// (GroupMessageDTO.atUserIds) is exercised by the group send API (SO-API-050).
-test(localizedTitle("【前端导航与聊天界面 / UI】 SO-UI-019 群聊 @ 成员", "SO-UI-019 group chat @ member"), async () => {
-  test.skip(
-    true,
-    'ChatAtBox needs the group member roster loaded over the IM WebSocket (/ws), ' +
-      'whose handshake does not complete here; the at-box renders empty and hidden.',
-  );
+    await seedSession(page, owner.login);
+    await page.goto(`${spaURL()}/#/home/group`);
+    await page.locator('.group-items').getByText(groupName, { exact: true }).click();
+    await page.getByRole('button', { name: '发消息' }).click();
+    await expect(page).toHaveURL(/#\/home\/chat$/);
+    const chat = page.locator('.chat-box');
+    const editor = chat.locator('.edit-container[contenteditable="true"]');
+    await editor.press('@');
+    await chat.locator('.chat-at-box').getByText(memberName!, { exact: true }).click();
+    const text = 'social mention fixture';
+    await editor.press('End');
+    await page.keyboard.insertText(text);
+
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/message/group/send')),
+      chat.getByRole('button', { name: '发送', exact: true }).click(),
+    ]);
+    expect((await response.json()).code).toBe(200);
+    expect(response.request().postDataJSON().atUserIds).toEqual([member.userId]);
+    await expect(chat.locator('.chat-message-item').getByText(text, { exact: false })).toBeVisible();
+  } finally {
+    if (groupId !== undefined) {
+      await ctx.delete(`/group/delete/${groupId}`);
+    }
+    await ctx.dispose();
+  }
 });
 
 // SO-UI-021 (P2) — start a voice/video call from the chat window.
