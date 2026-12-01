@@ -1,39 +1,64 @@
-/**
- * chat — LLM conversation cases (CH-030..CH-042).
- *
- * Every case here needs either a live streamed model response or a conversation
- * that already contains messages. Both require a usable text (or vision) model.
- * In this environment the account has no funded Router token and no provider key
- * is configured, so the model catalog is empty and the app routes an authorised
- * user to /setup — the chat compose view (input box, Send, message actions) is
- * never reachable. Per the task rules we skip these cleanly with a precise
- * reason rather than fabricate a streamed reply.
- *
- * If a real model becomes available these should be implemented as true tests;
- * the skip predicate documents exactly what unblocks each one.
- */
 import { localizedTitle } from '../../../shared/title';
-import { test, baseURLFor, hasEnv } from '../fixtures';
+import { test, expect, baseURLFor, envFor } from '../fixtures';
+import { loginWithWallet, openRoute } from '../helpers/chat-auth';
+import { createTestToken } from '../../router/helpers/test-token';
 
-// True when neither a provider key is present nor a usable model is expected.
-// (Router returns an empty catalog without a funded token; there is no reliable
-// way to detect a usable model without first logging in and reaching /chat,
-// which itself requires the model. So we gate on provider keys, which are the
-// documented enabling condition for this whole section — see chat.md §五.)
-const NO_MODEL =
-  !baseURLFor('chat') || (!hasEnv('OPENAI_API_KEY') && !hasEnv('ANTHROPIC_API_KEY'));
+const LLM_REASON = 'requires a dedicated live conversation scenario with an upstream model';
 
-const LLM_REASON =
-  'requires a live model response (no OPENAI_API_KEY/ANTHROPIC_API_KEY and no funded Router token; empty model catalog routes to /setup, so the chat compose/message UI is unreachable).';
+test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
-test.beforeEach(() => {
-  test.skip(NO_MODEL, LLM_REASON);
-});
-
-// These would become real tests once a text/vision model is available. Until
-// then the beforeEach guard skips them; each block documents its own specifics.
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-030 发送消息获得流式回复", "CH-030 send message gets streamed reply"), async () => {
-  test.skip(true, LLM_REASON + ' Would assert SSE token-by-token append into the assistant bubble.');
+test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-030 发送消息获得流式回复", "CH-030 send message gets streamed reply"), async ({ chatWallet, request }) => {
+  test.skip(process.env.TESTER_LOCAL_SOURCE_MODE !== '1', 'The live Router connection fixture requires source mode');
+  const routerURL = baseURLFor('router');
+  const { ROUTER_PERSONAL_UPSTREAM_BASE_URL: baseURL, ROUTER_PERSONAL_UPSTREAM_KEY: apiKey, ROUTER_PERSONAL_UPSTREAM_MODEL: model } = envFor('router');
+  if (!routerURL || !baseURL || !apiKey || !model) {
+    throw new Error('Configure the Router BYOK URL, key and model for Chat');
+  }
+  const routerOrigin = new URL(routerURL).origin;
+  const token = await createTestToken(routerURL!, `chat-e2e-${Date.now().toString(36)}`, {
+    baseURL, apiKey, model,
+  });
+  const { page } = chatWallet;
+  try {
+    const catalog = await request.get(new URL('/v1/models', routerURL).href, {
+      headers: { Authorization: `Bearer ${token.key}` },
+    });
+    expect(catalog.ok(), 'Router model catalog HTTP ' + catalog.status()).toBe(true);
+    const modelsForToken = (await catalog.json()).data as { id: string; supported_endpoints?: string[] }[];
+    expect(modelsForToken.some(({ id, supported_endpoints }) =>
+      id === model && Boolean(supported_endpoints?.length),
+    ), 'Router advertises the personal model and its supported endpoints').toBe(true);
+    await loginWithWallet(chatWallet);
+    await openRoute(page, `/router?${new URLSearchParams({ token: token.key })}`);
+    await expect.poll(() => new URL(page.url()).hash === '#/router', {
+      message: 'Chat applies the imported Router token and removes the query parameter',
+    }).toBe(true);
+    await openRoute(page, '/new-chat');
+    const models = page.locator('[class*="model-selector"] select');
+    const option = models.locator(`option[value^=${JSON.stringify(model + '@')}]`).first();
+    const modelValue = await option.getAttribute('value', { timeout: 20_000 });
+    if (!modelValue) throw new Error('Chat did not offer the live BYOK model');
+    await models.selectOption(modelValue);
+    const draft = page.locator('textarea[class*="launch-input"]');
+    await draft.fill('Reply with exactly the word green.');
+    const [response] = await Promise.all([
+      page.waitForResponse((item) => {
+        const url = new URL(item.url());
+        return url.origin === routerOrigin
+          && /\/(?:chat\/completions|responses)$/.test(url.pathname)
+          && item.request().method() === 'POST';
+      }, { timeout: 45_000 }),
+      draft.press('Enter'),
+    ]);
+    expect(response.ok(), 'Live Router returned HTTP ' + response.status()).toBe(true);
+    expect(response.headers()['content-type']).toContain('text/event-stream');
+    expect((await response.request().headerValue('authorization')) === `Bearer ${token.key}`,
+      'Chat sends the imported Router token with the inference request').toBe(true);
+    await expect(page).toHaveURL(/#\/chat(?:\?|$)/);
+    await expect(page.locator('[class*="chat-message-item"]').getByText(/^green[.!]?$/i).last()).toBeVisible({ timeout: 45_000 });
+  } finally {
+    await token.cleanup();
+  }
 });
 test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-031 多轮上下文连续对话", "CH-031 multi-turn context continuity"), async () => {
   test.skip(true, LLM_REASON + ' Would assert the 2nd reply reflects prior-turn context.');

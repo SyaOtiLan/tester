@@ -3,7 +3,7 @@
  */
 import { localizedTitle } from '../../../shared/title';
 import { existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { test, expect } from '../fixtures';
 import { abs, readText, allMarkdown, parseLinks, isInternalLink } from './helpers';
 
@@ -118,14 +118,19 @@ test(
   ),
   () => {
     const dead: string[] = [];
+    const root = abs('.');
     for (const file of allMarkdown()) {
-      const text = readText(file.slice(abs('.').length + 1));
+      const source = relative(root, file);
+      const text = readText(source);
       for (const link of parseLinks(text)) {
         if (!isInternalLink(link.url)) continue;
         const path = link.url.split('#')[0];
         if (!path) continue;
-        if (!existsSync(resolve(dirname(file), decodeURIComponent(path)))) {
-          dead.push(`${file} -> ${link.url}`);
+        const decodedPath = decodeURIComponent(path);
+        const target = resolve(dirname(file), decodedPath);
+        const targetInBook = relative(root, target);
+        if (isAbsolute(decodedPath) || targetInBook === '..' || targetInBook.startsWith(`..${sep}`) || !existsSync(target)) {
+          dead.push(`${source} -> ${link.url}`);
         }
       }
     }
