@@ -44,12 +44,12 @@
       "services": ["postgresql", "redis", "mailpit", "node-api", "chat-web", "router-api", "warehouse-webdav"]
     },
     "social": {
-      "repositories": ["social"],
-      "services": ["mysql", "redis", "social-platform", "social-server", "social-rtc", "social-identity", "social-web"]
+      "repositories": ["social", "node"],
+      "services": ["mysql", "postgresql", "redis", "mailpit", "node-api", "node-web", "social-platform", "social-server", "social-rtc", "social-identity", "social-web"]
     },
     "project": {
-      "repositories": ["project", "warehouse"],
-      "services": ["mysql", "redis", "postgresql", "project-api", "warehouse-api"]
+      "repositories": ["project", "warehouse", "node"],
+      "services": ["mysql", "redis", "postgresql", "mailpit", "node-api", "node-web", "project-api", "warehouse-api"]
     },
     "orchestrator": {
       "repositories": ["orchestrator", "node", "wallet", "router", "warehouse"],

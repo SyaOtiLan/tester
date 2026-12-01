@@ -586,6 +586,8 @@ def overlay_runtime_configuration(project: str, original: Path, worktree: Path, 
                 target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
                 target.chmod(0o600)
             else:
+                if target.is_symlink():
+                    target.unlink()
                 target.symlink_to(source)
     if project == "node" and (original / "config.js").is_file():
         write_node_runtime_config(
@@ -913,7 +915,7 @@ def start(args: argparse.Namespace) -> int:
         database_names["router"] = f"tester_router_e2e_{secrets.token_hex(4)}"
     if "warehouse-api" in services:
         database_names["warehouse"] = f"tester_warehouse_e2e_{secrets.token_hex(4)}"
-    source_root = args.source_root
+    source_root = args.source_root.resolve()
     worktree_root = args.runtime / "worktrees"
     source_projects = sorted({repo for name in projects for repo in config["projects"][name]["repositories"]})
     missing = [project for project in source_projects if not (source_root / project).is_dir()]
@@ -1051,6 +1053,20 @@ def start(args: argparse.Namespace) -> int:
                 raise RuntimeError(f"source directory is missing for {name}: {cwd}")
             project = next((item for item in ("node", "router", "warehouse", "chat", "social", "project", "knowledge", "orchestrator") if item in cwd.parts), None)
             process_env = service_env(overrides, extra_env)
+            if name in SOCIAL_BACKEND_SERVICES:
+                app_id = str(uuid4())
+                callback = overrides["SOCIAL_WEB_URL"] + "/api/identity/callback"
+                node_test_database(node_database, node_identity_application_insert_sql(app_id, callback, "social", {}), connect_to_fixture=True)
+                process_env["JAVA_TOOL_OPTIONS"] += (
+                    f" -Didentity.nodeBaseUrl={overrides['NODE_API_URL']}"
+                    f" -Didentity.appId={app_id} -Didentity.callbackUrl={callback}"
+                )
+            if name == "project-api":
+                app_id = str(uuid4())
+                project_url = overrides["PROJECT_BASE_URL"]
+                callback = project_url + "/api/passport/callback"
+                node_test_database(node_database, node_identity_application_insert_sql(app_id, callback, "project", {}), connect_to_fixture=True)
+                process_env.update({"APP_URL": project_url, "IDENTITY_NODE_URL": overrides["NODE_API_URL"], "IDENTITY_CLIENT_ID": app_id})
             if name == "node-web":
                 build_node_web(cwd, shas["node"], process_env)
             elif project:

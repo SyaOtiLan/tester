@@ -62,6 +62,8 @@ Social 源码批次用本轮 Web 地址设置身份服务的 `web3.auth.expected
 
 Project 源码批次先运行 Project 打包脚本所用的 Vite 构建命令。Laravel 从构建生成的 `public/manifest.json` 加载界面资源。
 
+Social 和 Project 的通行证用例在本轮 Node 数据库登记各自的应用及回调地址，由本轮 Node API 创建授权请求，浏览器访问本轮 Node Web 完成通行证页面交互。
+
 ## 操作步骤
 
 在 Tester checkout 中先检查依赖：
