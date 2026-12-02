@@ -2,8 +2,7 @@
  * project — counts & search (P2 API).
  *
  * Covers PJ-029 (user/counts project+task totals), PJ-131 (member search),
- * PJ-134 (contact search), PJ-135 (file/message search), PJ-141 (demo account),
- * PJ-129 (department CRUD — admin, skipped).
+ * PJ-134 (contact search), PJ-135 (file/message search), PJ-141 (demo account).
  *
  * Env vars consumed:
  *   - PROJECT_BASE_URL
@@ -115,8 +114,4 @@ test.describe(localizedTitle("【search p2】项目计数和搜索 (P2 API)（pr
     }
   });
 
-  // PJ-129 部门列表增删改
-  test(localizedTitle("【团队/会员管理(管理员) / API】 PJ-129 部门列表增删改", "PJ-129 department list add/update/delete"), async () => {
-    test.skip(true, 'users/department/* requires auth("admin"); the site admin account is captcha-locked and cannot be driven with a throwaway user.');
-  });
 });

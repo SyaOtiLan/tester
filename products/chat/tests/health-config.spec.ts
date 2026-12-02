@@ -49,13 +49,20 @@ test(localizedTitle("【健康检查与冒烟 / API】 CH-006 运行时公开配
       'hideUserApiKey',
       'disableFastLink',
       'defaultModel',
-      'ucanLoginForceMode',
+      'chatApplicationUid',
+      'centralUcanAuthBaseUrl',
+      'centralUcanRedirectUri',
       'routerPortalUrl',
     ]) {
       expect(body, `missing public field ${key}`).toHaveProperty(key);
     }
     expect(typeof body.needCode).toBe('boolean');
-    expect(['auto', 'wallet', 'central']).toContain(body.ucanLoginForceMode);
+    expect(typeof body.chatApplicationUid).toBe('string');
+    expect(body.centralUcanAuthBaseUrl).toMatch(/^https?:\/\//);
+    if (process.env.TESTER_LOCAL_SOURCE_MODE === '1') {
+      expect(body.chatApplicationUid).toMatch(/^[0-9a-f-]{36}$/);
+      expect(body.centralUcanRedirectUri).toBe(new URL('/central-ucan-callback.html', baseURLFor('chat')!).href);
+    }
     // Must NOT leak private server secrets in cleartext.
     for (const secret of ['openaiApiKey', 'anthropicApiKey', 'accessCode', 'apiKey']) {
       expect(body, `unexpected private field ${secret}`).not.toHaveProperty(secret);

@@ -26,42 +26,49 @@ export interface TestToken {
   cleanup: () => Promise<void>;
 }
 
+interface TestUpstream {
+  baseURL: string;
+  apiKey: string;
+  model: string;
+}
+
 /**
- * Create an isolated token for E2E assertions. If the shared account has no
- * package entitlement, add a temporary BYOK connection with a synthetic model
- * first. No upstream request is made; the connection is removed with the token.
+ * Create an isolated token for E2E assertions. Live callers provide the BYOK
+ * upstream. Token lifecycle callers can obtain an entitlement without inference.
  */
-export async function createTestToken(baseURL: string, name: string): Promise<TestToken> {
+export async function createTestToken(baseURL: string, name: string, upstream?: TestUpstream): Promise<TestToken> {
   const { token } = await acquireRouterToken(baseURL);
   const ctx = await apiContext(baseURL, { Authorization: `Bearer ${token}` });
   const tokenBody = {
     name,
     unlimited_quota: true,
     unlimited_request_count: true,
-    expired_time: -1,
-    models: '',
+    expired_time: upstream ? Math.floor(Date.now() / 1000) + 3600 : -1,
+    ...(upstream ? { route_policy: 'personal_only' } : {}),
+    models: upstream?.model ?? '',
   };
   let tokenId = '';
   let connectionId = '';
 
   try {
-    let create = (await (
+    const createToken = async () => (await (
       await ctx.post(`${USER_TOKEN}/`, { data: tokenBody })
     ).json()) as TokenEnvelope;
+    let create = upstream ? undefined : await createToken();
 
-    if (!create.success || create.data?.id == null) {
-      if (!/暂无可用模型/.test(create.message ?? '')) {
+    if (!create?.success || create.data?.id == null) {
+      if (!upstream && create && !/暂无可用模型/.test(create.message ?? '')) {
         throw new Error(`could not create E2E token: ${create.message ?? 'unknown error'}`);
       }
 
-      const model = envFor('router')['ROUTER_PERSONAL_UPSTREAM_MODEL'] ?? 'gpt-4o-mini';
+      const model = upstream?.model ?? envFor('router')['ROUTER_PERSONAL_UPSTREAM_MODEL'] ?? 'gpt-4o-mini';
       const connection = (await (
         await ctx.post(PERSONAL_CONNECTIONS, {
           data: {
             name: `e2e-token-entitlement-${Date.now().toString(36)}`,
             protocol: 'openai',
-            base_url: '',
-            api_key: 'sk-e2e-test-only',
+            base_url: upstream?.baseURL ?? '',
+            api_key: upstream?.apiKey ?? 'sk-e2e-test-only',
             models: [model],
             status: 1,
           },
@@ -69,20 +76,20 @@ export async function createTestToken(baseURL: string, name: string): Promise<Te
       ).json()) as ConnectionEnvelope;
       if (!connection.success || !connection.data?.id) {
         throw new Error(
-          `could not create temporary BYOK entitlement: ${connection.message ?? 'unknown error'}`,
+          upstream ? 'Could not create the live BYOK connection' :
+            `could not create temporary BYOK entitlement: ${connection.message ?? 'unknown error'}`,
         );
       }
       connectionId = connection.data.id.trim();
 
-      create = (await (
-        await ctx.post(`${USER_TOKEN}/`, { data: tokenBody })
-      ).json()) as TokenEnvelope;
+      create = await createToken();
     }
 
     if (create.data?.id != null) tokenId = String(create.data.id).trim();
     if (!create.success || !tokenId || !create.data?.key) {
       throw new Error(
-        `could not create E2E token after entitlement setup: ${create.message ?? 'missing token data'}`,
+        upstream ? 'Could not create a live Router token for the BYOK model' :
+          `could not create E2E token after entitlement setup: ${create.message ?? 'missing token data'}`,
       );
     }
     const key = create.data.key;

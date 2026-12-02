@@ -21,7 +21,8 @@
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor } from '../fixtures';
 import { apiContext } from '../../../shared/api';
-import { deflateSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
+import { makePng } from '../helpers/media';
 import type { Envelope } from '../helpers/auth';
 
 const platformURL = () => baseURLFor('social');
@@ -30,59 +31,14 @@ function skipIfNoPlatform() {
   test.skip(!platformURL(), 'SOCIAL_BASE_URL not configured');
 }
 
-/** Build a valid RGB PNG of the given size (real IHDR + zlib IDAT + CRCs). */
-function makePng(w = 16, h = 16): Buffer {
-  const crcTable: number[] = [];
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    crcTable[n] = c >>> 0;
-  }
-  const crc32 = (buf: Buffer) => {
-    let c = ~0;
-    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-    return (~c) >>> 0;
-  };
-  const chunk = (type: string, data: Buffer) => {
-    const t = Buffer.from(type, 'ascii');
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(data.length);
-    const body = Buffer.concat([t, data]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([len, body, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // color type RGB
-  const raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y++) {
-    raw[y * (w * 3 + 1)] = 0; // filter byte
-    for (let x = 0; x < w; x++) {
-      const o = y * (w * 3 + 1) + 1 + x * 3;
-      raw[o] = (x * 16) & 255;
-      raw[o + 1] = (y * 16) & 255;
-      raw[o + 2] = 128;
-    }
-  }
-  const idat = deflateSync(raw);
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', idat),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
-
 // SO-API-056 (P1) — image upload returns original + thumbnail URLs.
 test(localizedTitle("【文件与媒体上传 / API】 SO-API-056 上传图片返回原图与缩略图", "SO-API-056 upload image returns original and thumbnail"), async () => {
   skipIfNoPlatform();
   const ctx = await apiContext(platformURL()!);
+  const image = makePng(96, 96);
   try {
     const res = await ctx.post('/image/upload', {
-      multipart: { file: { name: 'e2e.png', mimeType: 'image/png', buffer: makePng(16, 16) } },
+      multipart: { file: { name: 'e2e.png', mimeType: 'image/png', buffer: image }, thumbSize: 8 },
     });
     const body = (await res.json()) as Envelope<{
       originUrl: string;
@@ -93,8 +49,14 @@ test(localizedTitle("【文件与媒体上传 / API】 SO-API-056 上传图片�
     expect(body.code).toBe(200);
     expect(body.data.originUrl).toMatch(/^https?:\/\//);
     expect(body.data.thumbUrl).toMatch(/^https?:\/\//);
-    expect(body.data.width).toBe(16);
-    expect(body.data.height).toBe(16);
+    expect(body.data.width).toBe(96);
+    expect(body.data.height).toBe(96);
+    expect(body.data.thumbUrl).not.toBe(body.data.originUrl);
+    const [original, thumbnail] = await Promise.all([ctx.get(body.data.originUrl), ctx.get(body.data.thumbUrl)]);
+    expect(original.ok(), 'original image is downloadable').toBe(true);
+    expect(await original.body()).toEqual(image);
+    expect(thumbnail.ok(), 'thumbnail is downloadable').toBe(true);
+    expect(thumbnail.headers()['content-type']).toMatch(/^image\//);
   } finally {
     await ctx.dispose();
   }
@@ -124,16 +86,20 @@ test(localizedTitle("【文件与媒体上传 / API】 SO-API-058 超大文件�
 test(localizedTitle("【文件与媒体上传 / API】 SO-API-057 上传文件返回 URL", "SO-API-057 upload file returns a URL"), async () => {
   skipIfNoPlatform();
   const ctx = await apiContext(platformURL()!);
+  const file = Buffer.from(`hello e2e file ${randomBytes(12).toString('hex')}`);
   try {
     const res = await ctx.post('/file/upload', {
       multipart: {
-        file: { name: 'e2e.txt', mimeType: 'text/plain', buffer: Buffer.from('hello e2e file') },
+        file: { name: 'e2e.txt', mimeType: 'text/plain', buffer: file },
       },
     });
     const body = (await res.json()) as Envelope<string>;
     expect(body.code).toBe(200);
     expect(typeof body.data).toBe('string');
     expect(body.data).toMatch(/^https?:\/\//);
+    const download = await ctx.get(body.data);
+    expect(download.ok(), 'uploaded file is downloadable').toBe(true);
+    expect(await download.body()).toEqual(file);
   } finally {
     await ctx.dispose();
   }

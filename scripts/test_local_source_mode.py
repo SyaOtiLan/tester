@@ -1,3 +1,4 @@
+import argparse
 import json
 import importlib.util
 import os
@@ -39,14 +40,15 @@ class LocalSourceModeTests(unittest.TestCase):
     def test_chat_source_server_uses_the_isolated_port_directly(self):
         manager = load_manager()
         source = {"chat": Path("/source/chat")}
-        cwd, command, extra_env = manager.command_for(
-            "chat-web", source, {"CHAT_BASE_URL": 13020}
-        )
+        with mock.patch.dict(os.environ, {"CHAT_ENABLE_TOOLS": "0"}):
+            cwd, command, extra_env = manager.command_for(
+                "chat-web", source, {"CHAT_BASE_URL": 13020}
+            )
 
         self.assertEqual(cwd, Path("/source/chat"))
         self.assertEqual(command[:3], ["node_modules/.bin/next", "dev", "--webpack"])
         self.assertEqual(command[-2:], ["--port", "13020"])
-        self.assertEqual(extra_env, {"PORT": "13020"})
+        self.assertEqual(extra_env, {"PORT": "13020", "ENABLE_TOOLS": "0"})
 
     def test_repository_readiness_prefers_community_upstream_main(self):
         path = ROOT / "scripts/local_test_readiness.py"
@@ -142,6 +144,21 @@ class LocalSourceModeTests(unittest.TestCase):
         for project in manifest["full_run_projects"]:
             self.assertIn(project, manifest["projects"])
             self.assertTrue(manifest["projects"][project]["repositories"])
+
+    def test_source_start_rejects_shared_product_ports_before_fetch(self):
+        manager = load_manager()
+        with tempfile.TemporaryDirectory() as folder:
+            env_file = Path(folder) / ".env.local"
+            env_file.write_text(
+                "WAREHOUSE_BASE_URL=http://localhost:5173\n"
+                "KNOWLEDGE_BASE_URL=http://localhost:5173\n",
+                encoding="utf-8",
+            )
+            args = argparse.Namespace(project="all", env_file=env_file, config=manager.DEFAULT_CONFIG)
+            with mock.patch.dict(os.environ, {"TESTER_FULL_PROJECTS": "warehouse,knowledge", "TESTER_LOCAL_PORT_OFFSET": "10000"}), \
+                 mock.patch.object(manager, "tcp_ready", side_effect=lambda host, port: port == 5432):
+                with self.assertRaisesRegex(RuntimeError, r"local port 15173 is configured for both warehouse-web and knowledge-web"):
+                    manager.start(args)
 
     def test_product_dependency_closures_include_cross_product_services(self):
         manifest = json.loads((ROOT / "local-test-dependencies.json").read_text())
@@ -423,6 +440,30 @@ class LocalSourceModeTests(unittest.TestCase):
             self.assertIn("keep-secret", result)
             self.assertNotIn("127.0.0.1:5432/router?", result)
             self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+    def test_private_yaml_copy_replaces_list_with_comments_between_entries(self):
+        manager = load_manager()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.yaml"
+            path.write_text(
+                "cors:\n"
+                "  allowed_origins:\n"
+                "    # First origin\n"
+                "    - https://first.example\n"
+                "\n"
+                "    # Second origin\n"
+                "    - https://second.example\n"
+                "  # Applies to all origins\n"
+                "  credentials: true\n"
+            )
+            manager.private_yaml_copy(path, path, {
+                "cors": {"allowed_origins": ["http://127.0.0.1:13020"]},
+            })
+            self.assertEqual(
+                path.read_text(),
+                'cors:\n  allowed_origins: ["http://127.0.0.1:13020"]\n'
+                "  # Applies to all origins\n  credentials: true\n",
+            )
 
 
 if __name__ == "__main__":

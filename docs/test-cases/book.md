@@ -4,26 +4,24 @@
 > 状态说明:✅ 已实现(链接到 spec) / ⬜ 待实现。
 > 端点:文档仓库 · 从磁盘读取 SUMMARY.md(BOOK_REPO_PATH)
 > 说明:book 是纯文档仓库,测试从磁盘读取 markdown 与 SUMMARY.md;一条逻辑用例可能对应多个 spec,"已实现"以逻辑用例是否被现有 spec 覆盖为准,而非 spec 中的 test 块数量。
-> 仓库真实结构:根含三大文档集合 `agent/`(唯一带 SUMMARY.md 的 mdbook/gitbook 风格书,README + 21 章节)、`payment/docs/`(索引驱动,160+ 篇,无 SUMMARY.md)、`yeying/`(社区文档,以 `社区文档总览.md` 为索引,39 篇)。现有 spec 仅 `summary.spec.ts`。
-> 最后更新:2026-09-16
+> 仓库真实结构:根含三大文档集合 `agent/`(唯一带 SUMMARY.md 的 mdbook/gitbook 风格书,README + 21 章节)、`payment/docs/`(索引驱动,160+ 篇,无 SUMMARY.md)、`yeying/`(社区文档,以 `社区文档总览.md` 为索引,39 篇)。
+> 最后更新:2026-12-01
 
 ## 覆盖总览
 
 | 模块                        | 用例数 | 已实现 | 待实现 |
 | --------------------------- | ------ | ------ | ------ |
 | 一、目录结构与 SUMMARY 解析 | 6      | 6      | 0      |
-| 二、链接完整性(死链)        | 7      | 5      | 2      |
+| 二、链接完整性(死链)        | 7      | 7      | 0      |
 | 三、章节文件与孤儿检测      | 5      | 5      | 0      |
 | 四、锚点与交叉引用          | 3      | 3      | 0      |
-| 五、资源引用(图片/资产)     | 3      | 2      | 1      |
+| 五、资源引用(图片/资产)     | 3      | 3      | 0      |
 | 六、Markdown 基本合法性     | 4      | 4      | 0      |
 | 七、多集合索引一致性        | 4      | 4      | 0      |
 | 八、构建配置                | 2      | 2      | 0      |
 | 九、可选在线站点冒烟        | 1      | 1      | 0      |
-| **合计**                    | **35** | **32** | **3**  |
+| **合计**                    | **35** | **35** | **0**  |
 
-> 待实现的 3 条(BK-DATA-009 / BK-DATA-012 / BK-DATA-023)均为**已实现但捕获到 book 仓库真实缺陷**,
-> 对应 spec 以 `test.fixme` 记录缺陷、保持 runner 绿色;修复源仓库后去掉 fixme 即转正。
 
 ---
 
@@ -125,12 +123,12 @@
 
 - 优先级:P0
 - 类型:DATA
-- 状态:⬜ 待实现(已实现,`test.fixme` 记录真实缺陷)— products/book/tests/links.spec.ts:40。**真实缺陷**:`agent/README.md` 第 26 行 `[SUMMARY.md](/Users/liuxin2/Workspace/books/agent/SUMMARY.md)` 为机器绝对路径且缺少 `opensource/` 段,指向不存在的文件(死链);修复方向:改为相对路径 `./SUMMARY.md`
+- 状态:✅ 已实现 — products/book/tests/links.spec.ts
 - 前置条件:`agent/README.md` 可读
 - 步骤:
   1. 抽取 README 末尾 `[SUMMARY.md](…)` 链接目标
   2. 断言目标文件存在
-- 预期结果:应指向真实存在的 SUMMARY。**当前为已知缺陷**:链接写死为 `/Users/liuxin2/Workspace/books/agent/SUMMARY.md`(缺少 `opensource/` 段),该路径不存在 → 死链;用例应捕获此失败,修复方向为改为相对路径 `./SUMMARY.md`
+- 预期结果:目标为仓库中的 `agent/SUMMARY.md`。
 
 ### BK-DATA-010 yeying 总览内所有相对链接目标存在
 
@@ -158,12 +156,12 @@
 
 - 优先级:P2
 - 类型:DATA
-- 状态:⬜ 待实现(已实现,`test.fixme` 记录真实缺陷)— products/book/tests/links.spec.ts:94。**真实缺陷**:全仓库死链全量扫描发现唯一死链 `agent/README.md -> /Users/liuxin2/Workspace/books/agent/SUMMARY.md`(与 BK-DATA-009 同因);其余约 1000+ 条内链均有效
+- 状态:✅ 已实现 — products/book/tests/links.spec.ts
 - 前置条件:仓库可读
 - 步骤:
   1. 遍历所有 `.md`,抽取每条站内 `](相对路径.md[#锚点])` 链接
   2. 相对各自文件目录解析并断言目标存在
-- 预期结果:全仓库(agent/payment/yeying,约 1000+ 条内链)无死链;发现的死链按文件+行号汇总报告
+- 预期结果:所有生效的 Markdown 站内链接指向存在的文件。报告列出缺失目标及源文件。
 
 ### BK-DATA-013 外部 http(s) 链接格式合法
 
@@ -288,16 +286,16 @@
   2. 对站内相对路径断言目标文件存在
 - 预期结果:所有图片引用指向真实存在的资源,无坏图链(当前 markdown 未引用任何本地图片,用例在有引用时生效)
 
-### BK-DATA-023 仓库图片/资产无孤儿
+### BK-DATA-023 文档图片均有 Markdown 引用
 
 - 优先级:P2
 - 类型:DATA
-- 状态:⬜ 待实现(已实现,`test.fixme` 记录真实缺陷)— products/book/tests/resources.spec.ts:40。**真实缺陷**:`yeying/2A068D22-0E72-47EB-AEFC-D598509BBFFB.png` 未被任何 markdown 引用(全仓库 0 条图片引用)→ 孤儿资产;修复方向:删除该文件或补充引用
+- 状态:✅ 已实现 — products/book/tests/resources.spec.ts
 - 前置条件:仓库可读
 - 步骤:
-  1. 枚举仓库内图片资产(png/jpg/svg 等)
+  1. 枚举文档图片资产，排除构建产物和阅读器静态资产
   2. 反查是否被任一 `.md` 引用
-- 预期结果:不存在未被引用的孤儿资产。**当前真实发现**:`yeying/2A068D22-0E72-47EB-AEFC-D598509BBFFB.png` 未被任何 markdown 引用 → 应报告为孤儿资产(清理或补引用)
+- 预期结果:每张文档图片均有 Markdown 引用。阅读器自身的静态资产由阅读器维护。
 
 ### BK-DATA-024 图片替代文本非空
 

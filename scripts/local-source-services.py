@@ -23,8 +23,11 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import unquote, urlparse, urlunparse
+from urllib.request import urlopen
+from uuid import uuid4
 
 from local_test_readiness import DEFAULT_CONFIG, LOOPBACK_HOSTS, read_env, select_projects
 
@@ -37,13 +40,15 @@ DEFAULT_PORTS = {
     "ROUTER_BASE_URL": 3011, "ROUTER_WEB_URL": 5181,
     "WAREHOUSE_BASE_URL": 5125, "WAREHOUSE_WEBDAV_URL": 6065, "WAREHOUSE_ADMIN_URL": 6066,
     "CHAT_BASE_URL": 3020,
+    "MARKETPLACE_LOCAL_BASE_URL": 5080,
     "SOCIAL_BASE_URL": 8888, "SOCIAL_WEB_URL": 8053, "SOCIAL_IDENTITY_URL": 8901,
     "SOCIAL_SERVER_PORT": 8878, "SOCIAL_RTC_PORT": 8890,
     "PROJECT_BASE_URL": 2222,
     "KNOWLEDGE_API_URL": 8000, "KNOWLEDGE_BASE_URL": 5113,
     "ORCHESTRATOR_API_URL": 3900, "ORCHESTRATOR_BASE_URL": 5174,
 }
-MIDDLEWARE_NAMES = {"postgresql", "redis", "mysql", "mailpit"}
+MIDDLEWARE_NAMES = {"postgresql", "redis", "mysql", "mailpit", "minio"}
+SOCIAL_BACKEND_SERVICES = {"social-platform", "social-server", "social-rtc", "social-identity"}
 BUILD_CACHE_SCHEMA = "1"
 
 
@@ -55,26 +60,36 @@ def tcp_ready(host: str, port: int, timeout: float = 1.0) -> bool:
         return False
 
 
-def private_yaml_copy(source: Path, target: Path, updates: dict[str, dict[str, str | int]]) -> None:
+def private_yaml_copy(source: Path, target: Path, updates: dict[str, dict[str, str | int | list[str]]]) -> None:
     """Change selected config keys while preserving all other private settings."""
     lines = source.read_text(encoding="utf-8").splitlines()
     for section, values in updates.items():
-        header = next((index for index, line in enumerate(lines) if re.match(rf"^{re.escape(section)}:\s*(?:#.*)?$", line)), None)
-        if header is None:
-            raise RuntimeError(f"required local config section is missing: {section}")
-        end = next((index for index in range(header + 1, len(lines)) if re.match(r"^\S[^:]*:\s*(?:#.*)?$", lines[index])), len(lines))
-        insertion = []
+        start, end, indent = 0, len(lines), ""
+        for part in section.split("."):
+            header = next((index for index in range(start, end)
+                           if re.match(rf"^{indent}{re.escape(part)}:\s*(?:#.*)?$", lines[index])), None)
+            if header is None:
+                raise RuntimeError(f"required local config section is missing: {section}")
+            start = header + 1
+            end = next((index for index in range(start, end) if re.match(rf"^{indent}[^\s#]", lines[index])), end)
+            indent += "  "
         for key, value in values.items():
-            match_at = next((index for index in range(header + 1, end) if re.match(rf"^\s+{re.escape(key)}:\s*", lines[index])), None)
-            indent = "  "
-            encoded = json.dumps(value)
-            rendered = f"{indent}{key}: {encoded}"
+            match_at = next((index for index in range(start, end)
+                             if re.match(rf"^{indent}{re.escape(key)}:\s*", lines[index])), None)
+            rendered = f"{indent}{key}: {json.dumps(value)}"
             if match_at is None:
-                insertion.append(rendered)
+                lines.insert(start, rendered)
+                end += 1
             else:
-                indent = lines[match_at][:len(lines[match_at]) - len(lines[match_at].lstrip())]
-                lines[match_at] = f"{indent}{key}: {encoded}"
-        lines[header + 1:header + 1] = insertion
+                value_end = match_at + 1
+                if isinstance(value, list):
+                    for index in range(value_end, end):
+                        if re.match(rf"^{indent}\s*-\s", lines[index]):
+                            value_end = index + 1
+                        elif lines[index].strip() and not lines[index].lstrip().startswith("#"):
+                            break
+                lines[match_at:value_end] = [rendered]
+                end -= value_end - match_at - 1
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     target.chmod(0o600)
@@ -217,11 +232,12 @@ def drop_warehouse_test_database(database: str, worktree: Path | None = None) ->
             shutil.rmtree(data_dir)
 
 
-def node_test_database(database: str, sql: str) -> None:
+def node_test_database(database: str, sql: str, *, connect_to_fixture: bool = False) -> None:
     if not re.fullmatch(r"tester_node_e2e_[a-f0-9]{16}", database):
         raise RuntimeError("invalid isolated Node database name")
     result = subprocess.run(
-        ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -c "$1"', "sh", sql],
+        ["docker", "exec", "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$1" -v ON_ERROR_STOP=1 -c "$2"',
+         "sh", database if connect_to_fixture else "postgres", sql],
         capture_output=True,
         text=True,
         timeout=30,
@@ -231,7 +247,10 @@ def node_test_database(database: str, sql: str) -> None:
         raise RuntimeError("isolated Node database operation failed")
 
 
-def start_node_fixture(repository: Path, original: Path, runtime: Path, database: str) -> tuple[Path, str]:
+def start_node_fixture(
+    repository: Path, original: Path, runtime: Path, database: str,
+    chat_policy: dict[str, list[dict[str, str]]] | None = None,
+) -> tuple[Path, str]:
     fixture = runtime / "node-fixtures" / database
     fixture.mkdir(parents=True, mode=0o700)
     try:
@@ -253,11 +272,18 @@ def start_node_fixture(repository: Path, original: Path, runtime: Path, database
             "database": {"database": database},
             "secrets": {"file": str(fixture / "secrets.enc.json"), "passwordFile": str(fixture / "password")},
             "audit": {"approvers": [], "requiredApprovals": 1},
+            "chatPolicy": chat_policy,
         }
         config.write_text(
             "const source = require(" + json.dumps(str(repository / "config.js")) + ");\n"
             "const overrides = " + json.dumps(overrides) + ";\n"
+            "const ucan = source.issuer?.ucan;\n"
+            "const parse = value => typeof value === 'string' ? JSON.parse(value || 'null') : value;\n"
+            "const policy = overrides.chatPolicy && { ...ucan, "
+            "allowedAudiences: [...new Set([...(parse(ucan?.allowedAudiences) || []), ...Object.keys(overrides.chatPolicy)])], "
+            "allowedCapabilitiesByAudience: { ...parse(ucan?.allowedCapabilitiesByAudience), ...overrides.chatPolicy } };\n"
             "module.exports = { ...source, "
+            "issuer: policy ? { ...source.issuer, ucan: policy } : source.issuer, "
             "database: { ...source.database, ...overrides.database }, "
             "secrets: { ...source.secrets, ...overrides.secrets }, "
             "audit: { ...source.audit, ...overrides.audit } };\n",
@@ -321,11 +347,16 @@ def seed_warehouse_fixture_user(source_config: Path, database: str, username: st
 
 
 def router_identity_application_insert_sql(app_id: str, callback_url: str) -> str:
-    """Build a minimal identity client row for the disposable Node test database."""
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", app_id):
         raise RuntimeError("Node identity app id is not a UUID")
     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{2,5}/api/v1/public/oauth/identity/callback", callback_url):
         raise RuntimeError("local Router identity callback must target loopback")
+    return node_identity_application_insert_sql(app_id, callback_url, "router", {})
+
+
+def node_identity_application_insert_sql(app_id: str, callback_url: str, product: str, policy: dict[str, list[dict[str, str]]]) -> str:
+    """Build an identity client row for the disposable Node test database."""
+    name = f"Tester {product.title()} E2E"
     columns = (
         "uid, did, version, owner, owner_name, network, address, name, description, code, "
         "location, service_codes, redirect_uris, ucan_audience, ucan_capabilities, avatar, "
@@ -333,20 +364,20 @@ def router_identity_application_insert_sql(app_id: str, callback_url: str) -> st
     )
     values = (
         sql_quote(app_id),
-        sql_quote("did:yeying:tester:router-e2e"),
+        sql_quote(f"did:yeying:tester:{product}-e2e"),
         "1",
         sql_quote("0x0000000000000000000000000000000000000001"),
-        sql_quote("Tester Router E2E"),
+        sql_quote(name),
         sql_quote("local-e2e"),
         sql_quote("0x0000000000000000000000000000000000000001"),
-        sql_quote("Tester Router E2E"),
-        sql_quote("Ephemeral identity client for local Router E2E"),
-        sql_quote("tester-router-e2e"),
+        sql_quote(name),
+        sql_quote(f"Ephemeral identity client for local {product.title()} E2E"),
+        sql_quote(f"tester-{product}-e2e"),
         sql_quote(""),
         sql_quote("[]"),
         sql_quote(callback_url),
-        sql_quote(""),
-        sql_quote(""),
+        sql_quote(json.dumps(list(policy)) if policy else ""),
+        sql_quote(json.dumps(policy) if policy else ""),
         sql_quote(""),
         sql_quote(""),
         sql_quote(""),
@@ -356,6 +387,51 @@ def router_identity_application_insert_sql(app_id: str, callback_url: str) -> st
         "true",
     )
     return f"INSERT INTO node.applications ({columns}) VALUES ({', '.join(values)})"
+
+
+def chat_identity_policy(app_id: str, urls: dict[str, str]) -> dict[str, list[dict[str, str]]]:
+    capability = f"app:all:{app_id}"
+    router_url = urls["ROUTER_BASE_URL"]
+    warehouse_url = urls["WAREHOUSE_WEBDAV_URL"]
+    return {
+        f"did:web:{urlparse(router_url).netloc}": [{"with": capability, "can": "invoke"}],
+        f"did:web:{urlparse(warehouse_url).netloc}": [{"with": capability, "can": action} for action in ("read", "write")],
+    }
+
+
+def configure_chat_identity(database: str, urls: dict[str, str], app_id: str, policy: dict) -> dict[str, str]:
+    callback_url = urls["CHAT_BASE_URL"] + "/central-ucan-callback.html"
+    node_test_database(database, node_identity_application_insert_sql(app_id, callback_url, "chat", policy), connect_to_fixture=True)
+    return {
+        "CHAT_APPLICATION_UID": app_id,
+        "CENTRAL_UCAN_AUTH_BASE_URL": urls["NODE_API_URL"],
+        "CENTRAL_UCAN_REDIRECT_URI": callback_url,
+        "ROUTER_BACKEND_URL": urls["ROUTER_BASE_URL"],
+        "WEBDAV_BACKEND_BASE_URL": urls["WAREHOUSE_WEBDAV_URL"],
+    }
+
+
+def configure_chat_backend_trust(sources: dict[str, Path], urls: dict[str, str]) -> None:
+    node_url = urls["NODE_API_URL"]
+    with urlopen(f"{node_url}/api/v1/public/auth/central/issuer", timeout=10) as response:
+        issuer = json.load(response)["data"]
+    issuer_did = issuer.get("issuerDid", "")
+    if not issuer.get("ready") or not re.fullmatch(r"did:key:z[1-9A-HJ-NP-Za-km-z]+", issuer_did):
+        raise RuntimeError("local Node cannot issue the UCAN required by Chat")
+    router_config = sources["router"] / "config.yaml"
+    private_yaml_copy(router_config, router_config, {"ucan": {
+        "aud": f"did:web:{urlparse(urls['ROUTER_BASE_URL']).netloc}", "trusted_issuer_dids": [issuer_did],
+    }})
+    warehouse_config = sources["warehouse"] / "config.yaml"
+    private_yaml_copy(warehouse_config, warehouse_config, {
+        "web3.ucan": {
+            "audience": f"did:web:{urlparse(urls['WAREHOUSE_WEBDAV_URL']).netloc}",
+            "trusted_issuer_dids": [issuer_did],
+        },
+        "cors": {
+            "allowed_origins": [urls["CHAT_BASE_URL"], urls["WAREHOUSE_BASE_URL"]],
+        },
+    })
 
 
 def update_node_identity_redirect(app_id: str, callback_url: str, database: str) -> dict[str, str | bool]:
@@ -474,12 +550,14 @@ def node_web_origin(port: int) -> str:
     return f"http://localhost:{port}"
 
 
-def write_node_runtime_config(original_config: Path, worktree_config: Path, api_port: int, web_port: int) -> None:
+def write_node_runtime_config(original_config: Path, worktree_config: Path, api_port: int, web_port: int, chat_port: int | None = None) -> None:
     """Keep Node issuer identity and browser authorization URLs on local ports."""
     worktree_config.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     api_origin = f"http://127.0.0.1:{api_port}"
     web_origin = node_web_origin(web_port)
     origins = [web_origin, f"http://127.0.0.1:{web_port}"]
+    if chat_port is not None:
+        origins.append(f"http://127.0.0.1:{chat_port}")
     worktree_config.write_text(
         "const source = require(" + json.dumps(str(original_config)) + ");\n"
         "const origins = " + json.dumps(origins) + ";\n"
@@ -523,10 +601,12 @@ def overlay_runtime_configuration(project: str, original: Path, worktree: Path, 
                 target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
                 target.chmod(0o600)
             else:
+                if target.is_symlink():
+                    target.unlink()
                 target.symlink_to(source)
     if project == "node" and (original / "config.js").is_file():
         write_node_runtime_config(
-            original / "config.js", worktree / "config.js", ports["NODE_API_URL"], ports["NODE_BASE_URL"]
+            original / "config.js", worktree / "config.js", ports["NODE_API_URL"], ports["NODE_BASE_URL"], ports["CHAT_BASE_URL"]
         )
     if project == "node":
         server_source = worktree / "src/server.ts"
@@ -570,7 +650,10 @@ def overlay_runtime_configuration(project: str, original: Path, worktree: Path, 
         for service, port in service_ports.items():
             path = worktree / "config" / service / "application.yml"
             if path.is_file():
-                private_yaml_copy(path, path, {"server": {"address": "127.0.0.1", "port": port}})
+                settings = {"websocket": {"port": port}} if service == "server" else {
+                    "server": {"address": "127.0.0.1", "port": port},
+                }
+                private_yaml_copy(path, path, settings)
                 replace_loopback_ports(path, path, ports)
         web_config = worktree / "web/vue.config.js"
         if web_config.is_file():
@@ -596,6 +679,41 @@ def service_env(overrides: dict[str, str], extra: dict[str, str] | None = None) 
     return env
 
 
+def mysql_fixture_sql(sql: str) -> None:
+    result = subprocess.run(
+        ["docker", "exec", "-i", "mysql", "sh", "-ec",
+         'MYSQL_PWD="${MYSQL_ROOT_PASSWORD:?}" exec mysql --user=root --batch'],
+        input=sql, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        timeout=30, check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("Could not manage the Project test database in the local mysql container")
+
+
+def create_project_test_database(name: str, port: int) -> dict[str, str]:
+    password = secrets.token_hex(24)
+    mysql_fixture_sql(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4;")
+    try:
+        mysql_fixture_sql(
+            f"CREATE USER '{name}'@'%' IDENTIFIED BY '{password}';"
+            f"GRANT ALL ON `{name}`.* TO '{name}'@'%';"
+        )
+    except Exception:
+        drop_project_test_database(name)
+        raise
+    return {
+        "DB_CONNECTION": "mysql", "DB_HOST": "127.0.0.1", "DB_PORT": str(port),
+        "DB_DATABASE": name, "DB_USERNAME": name, "DB_PASSWORD": password,
+        "DATABASE_URL": "", "DB_SOCKET": "", "CACHE_PREFIX": name, "REDIS_PREFIX": name + "_",
+    }
+
+
+def drop_project_test_database(name: str) -> None:
+    if not re.fullmatch(r"tester_project_e2e_[0-9a-f]{8}", name):
+        raise RuntimeError("Invalid Project test database name")
+    mysql_fixture_sql(f"DROP USER IF EXISTS '{name}'@'%'; DROP DATABASE IF EXISTS `{name}`;")
+
+
 def configure_maven_mirror(runtime: Path, env: dict[str, str]) -> None:
     settings = runtime / "configs/maven-settings.xml"
     settings.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -609,6 +727,34 @@ def configure_maven_mirror(runtime: Path, env: dict[str, str]) -> None:
     )
     settings.chmod(0o600)
     env.setdefault("MAVEN_ARGS", f"--settings {settings}")
+
+
+def prepare_orchestrator_identity(node_url: str, work_dir: Path, web_url: str) -> dict[str, str]:
+    """Trust the public signing keys from the Node started for this local batch."""
+    work_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    identity_dir = Path(tempfile.mkdtemp(prefix="orchestrator-identity-", dir=work_dir))
+    with urlopen(f"{node_url}/.well-known/openid-credential-issuer", timeout=10) as response:
+        metadata_bytes = response.read()
+    with urlopen(f"{node_url}/.well-known/jwks.json", timeout=10) as response:
+        jwks_bytes = response.read()
+    metadata = json.loads(metadata_bytes)
+    jwks = json.loads(jwks_bytes)
+    if not metadata.get("issuer") or not jwks.get("keys"):
+        raise RuntimeError("local Node did not publish wallet identity issuer metadata and signing keys")
+    (identity_dir / "issuer-metadata.json").write_bytes(metadata_bytes)
+    (identity_dir / "jwks.json").write_bytes(jwks_bytes)
+    (identity_dir / "manifest.json").write_text(json.dumps({
+        "issuer": metadata["issuer"],
+        "metadataSha256": hashlib.sha256(metadata_bytes).hexdigest(),
+        "jwksSha256": hashlib.sha256(jwks_bytes).hexdigest(),
+    }), encoding="utf-8")
+    return {
+        "HUB_DATABASE_URL": f"sqlite:///{identity_dir / 'identity.sqlite3'}",
+        "HUB_PUBLIC_BASE_URL": web_url,
+        "HUB_SESSION_SECRET": secrets.token_urlsafe(32),
+        "IDENTITY_NODE_URL": node_url,
+        "IDENTITY_TRUST_DIR": str(identity_dir),
+    }
 
 
 def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], warehouse_s3_master_key: str | None = None) -> tuple[Path, list[str], dict[str, str]] | None:
@@ -644,9 +790,20 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], ware
         return repo("chat"), [
             "node_modules/.bin/next", "dev", "--webpack", "--hostname", "127.0.0.1",
             "--port", str(ports["CHAT_BASE_URL"]),
-        ], {"PORT": str(ports["CHAT_BASE_URL"])}
-    if name in {"social-platform", "social-server", "social-rtc", "social-identity"}:
-        return repo("social"), ["./cmd", "local-start", "platform", "server", "rtc", "web3-identity"], {}
+        ], {
+            "PORT": str(ports["CHAT_BASE_URL"]),
+            "ENABLE_TOOLS": os.environ.get("CHAT_ENABLE_TOOLS", "1"),
+        }
+    if name == "marketplace-static":
+        return repo("marketplace"), [
+            sys.executable, "-m", "http.server", str(ports["MARKETPLACE_LOCAL_BASE_URL"]),
+            "--bind", "127.0.0.1", "--directory", ".tester-catalog",
+        ], {}
+    if name in SOCIAL_BACKEND_SERVICES:
+        web_origin = f"127.0.0.1:{ports['SOCIAL_WEB_URL']}"
+        return repo("social"), ["./cmd", "local-start", "platform", "server", "rtc", "web3-identity"], {
+            "JAVA_TOOL_OPTIONS": f"-Dweb3.auth.expectedDomain={web_origin}",
+        }
     if name == "social-web":
         return repo("social") / "web", ["npm", "run", "serve", "--", "--host", "127.0.0.1", "--port", str(ports["SOCIAL_WEB_URL"])], {}
     if name == "project-api":
@@ -656,9 +813,14 @@ def command_for(name: str, sources: dict[str, Path], ports: dict[str, int], ware
     if name == "knowledge-web":
         return repo("knowledge") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["KNOWLEDGE_BASE_URL"])], {}
     if name == "orchestrator-api":
-        return repo("orchestrator") / "backend", ["uv", "run", "orchestrator"], {"PORT": str(ports["ORCHESTRATOR_API_URL"])}
+        return repo("orchestrator") / "backend", ["uv", "run", "orchestrator"], {
+            "HUB_BIND_ADDR": f"127.0.0.1:{ports['ORCHESTRATOR_API_URL']}",
+        }
     if name == "orchestrator-web":
-        return repo("orchestrator") / "web", ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(ports["ORCHESTRATOR_BASE_URL"])], {}
+        return repo("orchestrator") / "web", [
+            "npm", "run", "dev", "--", "--host", "127.0.0.1",
+            "--port", str(ports["ORCHESTRATOR_BASE_URL"]), "--strictPort",
+        ], {"ORCHESTRATOR_API_TARGET": f"http://127.0.0.1:{ports['ORCHESTRATOR_API_URL']}"}
     return None
 
 
@@ -700,6 +862,7 @@ def prepare_dependencies(project: str, repo: Path, services: list[str], runtime:
         "social": [repo / "web"],
         "project": [repo],
         "knowledge": [repo / "web"],
+        "orchestrator": [repo / "web"],
     }
     project_services = {
         "node": {"node-api", "node-web"},
@@ -709,6 +872,7 @@ def prepare_dependencies(project: str, repo: Path, services: list[str], runtime:
         "social": {"social-platform", "social-server", "social-rtc", "social-identity", "social-web"},
         "project": {"project-api"},
         "knowledge": {"knowledge-api", "knowledge-web"},
+        "orchestrator": {"orchestrator-web"},
     }
     if project != "book" and not (set(services) & project_services.get(project, set())):
         return
@@ -719,12 +883,14 @@ def prepare_dependencies(project: str, repo: Path, services: list[str], runtime:
 def build_for(project: str, repo: Path, stamps: Path, env: dict[str, str]) -> None:
     sha = git(repo, "rev-parse", "HEAD") or "unknown"
     stamp = stamps / f"{project}-{sha}-local-{BUILD_CACHE_SCHEMA}"
-    if stamp.exists():
+    manifest = repo / "public/manifest.json"
+    if stamp.exists() and (project != "project" or manifest.is_file()):
         return
     commands = {
         "router": ["go", "build", "-buildvcs=false", "-o", "build/router", "./cmd/router"],
         "warehouse": ["go", "build", "-buildvcs=false", "-o", "bin/warehouse", "./cmd/warehouse"],
         "node": ["npm", "run", "build"],
+        "project": ["node_modules/.bin/vite", "build", "--", "fromcmd"],
     }
     command = commands.get(project)
     if command and project == "node":
@@ -733,6 +899,8 @@ def build_for(project: str, repo: Path, stamps: Path, env: dict[str, str]) -> No
         subprocess.run(command, cwd=repo, env=npm_env, check=True)
     elif command:
         subprocess.run(command, cwd=repo, env=env, check=True)
+    if project == "project" and not manifest.is_file():
+        raise RuntimeError("Project frontend build did not produce public/manifest.json")
     stamps.mkdir(parents=True, exist_ok=True)
     stamp.write_text("built\n", encoding="utf-8")
 
@@ -796,11 +964,33 @@ def start(args: argparse.Namespace) -> int:
     database_names = {}
     if "warehouse-webdav" in services and "warehouse-api" not in services:
         services.append("warehouse-api")
+    service_ports = {}
+    port_owners = {}
+    for name in services:
+        if name == "warehouse-webdav":
+            continue  # warehouse-api serves WebDAV on the same listener.
+        definition = config["services"][name]
+        url_key = definition.get("url_key")
+        port = ports[url_key] if url_key else definition.get("port")
+        if port is None:
+            continue
+        if not url_key and definition.get("kind") == "product-service":
+            port += int(os.environ.get("TESTER_LOCAL_PORT_OFFSET", "10000"))
+        if port in port_owners:
+            raise RuntimeError(f"local port {port} is configured for both {port_owners[port]} and {name}")
+        service_ports[name] = port
+        port_owners[port] = name
+        listening = tcp_ready("127.0.0.1", port)
+        if name in MIDDLEWARE_NAMES:
+            if not listening:
+                raise RuntimeError(f"middleware {name} is unavailable on local port {port}; start it first")
+        elif listening:
+            raise RuntimeError(f"local port {port} is already in use; stop the existing service before local-source testing")
     if "router-api" in services:
         database_names["router"] = f"tester_router_e2e_{secrets.token_hex(4)}"
     if "warehouse-api" in services:
         database_names["warehouse"] = f"tester_warehouse_e2e_{secrets.token_hex(4)}"
-    source_root = args.source_root
+    source_root = args.source_root.resolve()
     worktree_root = args.runtime / "worktrees"
     source_projects = sorted({repo for name in projects for repo in config["projects"][name]["repositories"]})
     missing = [project for project in source_projects if not (source_root / project).is_dir()]
@@ -821,9 +1011,13 @@ def start(args: argparse.Namespace) -> int:
         sources[project] = source_checkout(project, source_root, worktree_root, fetched[project], ports, database_names)
         shas[project] = fetched[project]
 
-    overrides = {key: f"http://127.0.0.1:{value}" for key, value in ports.items()}
+    overrides = {key: f"http://127.0.0.1:{value}" for key, value in ports.items()
+                 if key != "MARKETPLACE_LOCAL_BASE_URL" or "marketplace-static" in services}
     if "node-web" in services:
         overrides["NODE_BASE_URL"] = node_web_origin(ports["NODE_BASE_URL"])
+    if "social" in projects:
+        overrides["SOCIAL_SIWE_DOMAIN"] = urlparse(overrides["SOCIAL_WEB_URL"]).netloc
+        overrides["SOCIAL_RTC_URL"] = overrides["SOCIAL_RTC_PORT"]
     overrides["TEST_ENV"] = "local"
     warehouse_fixture = None
     warehouse_test_env = {}
@@ -844,32 +1038,13 @@ def start(args: argparse.Namespace) -> int:
     logs.mkdir(parents=True, exist_ok=True, mode=0o700)
     stamps = args.runtime / "build-stamps"
     order = {name: index for index, name in enumerate((
-        "postgresql", "redis", "mysql", "mailpit",
+        "postgresql", "redis", "mysql", "mailpit", "minio",
         "node-api", "node-web", "router-api", "router-web",
         "warehouse-api", "warehouse-webdav", "warehouse-admin", "warehouse-web",
         "chat-web", "social-platform", "social-server", "social-rtc", "social-identity", "social-web",
         "project-api", "knowledge-api", "knowledge-web", "orchestrator-api", "orchestrator-web",
     ))}
     services.sort(key=lambda name: order.get(name, 999))
-    middleware_names = {"postgresql", "redis", "mysql", "mailpit"}
-    for name in services:
-        if name not in middleware_names:
-            continue
-        middleware_port = config["services"][name]["port"]
-        if not tcp_ready("127.0.0.1", middleware_port):
-            raise RuntimeError(f"middleware {name} is unavailable on local port {middleware_port}; start it first")
-    if "project-api" in services and os.environ.get("TESTER_LOCAL_ALLOW_DB_MIGRATIONS") != "1":
-        raise RuntimeError("Project local startup applies database migrations; set TESTER_LOCAL_ALLOW_DB_MIGRATIONS=1 only after verifying its database is disposable")
-    for name in services:
-        if name in middleware_names:
-            continue
-        definition = config["services"].get(name, {})
-        url_key = definition.get("url_key")
-        port = ports.get(url_key) if url_key else definition.get("port")
-        if not url_key and definition.get("kind") == "product-service":
-            port = int(port) + int(os.environ.get("TESTER_LOCAL_PORT_OFFSET", "10000"))
-        if port and tcp_ready("127.0.0.1", int(port)):
-            raise RuntimeError(f"local port {port} is already in use; stop the existing service before local-source testing")
     started: list[dict] = []
     started_groups: set[str] = set()
     env = service_env(overrides)
@@ -883,10 +1058,15 @@ def start(args: argparse.Namespace) -> int:
     warehouse_s3_master_key = base64.b64encode(secrets.token_bytes(32)).decode("ascii") if "warehouse-api" in services else None
     node_test_env = {}
     router_test_env = {}
+    project_test_env = {}
+    chat_app_id = str(uuid4()) if "chat" in projects else None
+    chat_policy = chat_identity_policy(chat_app_id, overrides) if chat_app_id else None
     try:
         if should_create_node_fixture(services):
             node_database = f"tester_node_e2e_{secrets.token_hex(8)}"
-            node_config, admin_key = start_node_fixture(sources["node"], source_root / "node", args.runtime, node_database)
+            node_config, admin_key = start_node_fixture(
+                sources["node"], source_root / "node", args.runtime, node_database, chat_policy,
+            )
             local_databases.append({"engine": "node-postgres", "name": node_database})
             node_test_env = {"NODE_TEST_DATABASE": node_database, "NODE_TEST_ADMIN_PRIVATE_KEY": admin_key}
 
@@ -915,10 +1095,10 @@ def start(args: argparse.Namespace) -> int:
             local_databases.append({"engine": "warehouse-postgres", "name": database_names["warehouse"], "worktree": str(sources["warehouse"])})
 
         for name in services:
-            if name in middleware_names:
+            if name in MIDDLEWARE_NAMES:
                 continue
             group = name.split("-", 1)[0]
-            if group == "social" and group in started_groups:
+            if name in SOCIAL_BACKEND_SERVICES and group in started_groups:
                 continue
             if name in {"warehouse-webdav", "warehouse-admin"} and "warehouse" in started_groups:
                 continue
@@ -934,11 +1114,42 @@ def start(args: argparse.Namespace) -> int:
                 raise RuntimeError(f"source directory is missing for {name}: {cwd}")
             project = next((item for item in ("node", "router", "warehouse", "chat", "social", "project", "knowledge", "orchestrator") if item in cwd.parts), None)
             process_env = service_env(overrides, extra_env)
+            if name in SOCIAL_BACKEND_SERVICES:
+                app_id = str(uuid4())
+                callback = overrides["SOCIAL_WEB_URL"] + "/api/identity/callback"
+                node_test_database(node_database, node_identity_application_insert_sql(app_id, callback, "social", {}), connect_to_fixture=True)
+                process_env["JAVA_TOOL_OPTIONS"] += (
+                    f" -Didentity.nodeBaseUrl={overrides['NODE_API_URL']}"
+                    f" -Didentity.appId={app_id} -Didentity.callbackUrl={callback}"
+                )
+            if name == "project-api":
+                app_id = str(uuid4())
+                project_url = overrides["PROJECT_BASE_URL"]
+                callback = project_url + "/api/passport/callback"
+                node_test_database(node_database, node_identity_application_insert_sql(app_id, callback, "project", {}), connect_to_fixture=True)
+                process_env.update({"APP_URL": project_url, "IDENTITY_NODE_URL": overrides["NODE_API_URL"], "IDENTITY_CLIENT_ID": app_id})
+                database = f"tester_project_e2e_{secrets.token_hex(4)}"
+                process_env.update(create_project_test_database(database, service_ports["mysql"]))
+                local_databases.append({"engine": "mysql", "name": database})
+                project_test_env = {
+                    "PROJECT_ADMIN_EMAIL": "tester-admin@e2e.local",
+                    "PROJECT_ADMIN_PASSWORD": "Aa1!" + secrets.token_hex(12),
+                }
             if name == "node-web":
                 build_node_web(cwd, shas["node"], process_env)
             elif project:
                 build_for(project, sources[project], stamps, env)
+            if name == "orchestrator-api":
+                process_env.update(prepare_orchestrator_identity(
+                    overrides["NODE_API_URL"], args.state.parent, overrides["ORCHESTRATOR_BASE_URL"],
+                ))
+                with (logs / "orchestrator-migrate.log").open("a", encoding="utf-8") as stream:
+                    subprocess.run(
+                        ["uv", "run", "orchestrator-init-db", "--database-url", process_env["HUB_DATABASE_URL"]],
+                        cwd=cwd, env=process_env, stdout=stream, stderr=subprocess.STDOUT, check=True,
+                    )
             if name == "chat-web":
+                process_env.update(configure_chat_identity(node_database, overrides, chat_app_id, chat_policy))
                 skill_log = (logs / "chat-skill-build.log").open("a", encoding="utf-8")
                 try:
                     subprocess.run(
@@ -947,6 +1158,14 @@ def start(args: argparse.Namespace) -> int:
                     )
                 finally:
                     skill_log.close()
+            if name == "marketplace-static":
+                with (logs / "marketplace-build.log").open("a", encoding="utf-8") as stream:
+                    subprocess.run(["npm", "run", "build"], cwd=cwd, env=process_env,
+                                   stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=60)
+                for name_in_catalog in ("index.json", "packages.json", "tools/index.json", "tools/packages.json"):
+                    public_file = cwd / ".tester-catalog" / name_in_catalog
+                    public_file.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(cwd / name_in_catalog, public_file)
             url_key = config["services"].get(name, {}).get("url_key")
             log_path = logs / f"{name}.log"
             stream = log_path.open("a", encoding="utf-8")
@@ -954,8 +1173,32 @@ def start(args: argparse.Namespace) -> int:
             stream.close()
             started.append({"name": name, "pid": process.pid, "cwd": str(cwd), "command": command, "log": str(log_path)})
             started_groups.add(group)
-            if url_key:
+            if name in SOCIAL_BACKEND_SERVICES or name == "project-api":
+                timeout = int(os.environ.get("TESTER_LOCAL_SERVICE_START_TIMEOUT", "300"))
+                if process.wait(timeout=timeout) != 0:
+                    raise RuntimeError(f"{name} startup failed; see {log_path}")
+            if name in SOCIAL_BACKEND_SERVICES:
+                for key in ("SOCIAL_BASE_URL", "SOCIAL_SERVER_PORT", "SOCIAL_RTC_PORT", "SOCIAL_IDENTITY_URL"):
+                    wait_port(overrides[key])
+            elif url_key:
                 wait_port(overrides[url_key])
+            if name == "project-api":
+                with (logs / "project-seed.log").open("a", encoding="utf-8") as stream:
+                    # The provisioner writes the initial password to its output.
+                    # Retain migration and seed diagnostics without recording it.
+                    subprocess.run(
+                        ["php", "artisan", "db:seed", "--class=SettingsTableSeeder", "--force"],
+                        cwd=cwd, env=process_env, stdout=stream, stderr=subprocess.STDOUT,
+                        check=True, timeout=60,
+                    )
+                admin = subprocess.run(
+                    ["php", "artisan", "dootask:ensure-admin", "--email=" + project_test_env["PROJECT_ADMIN_EMAIL"],
+                     "--password=" + project_test_env["PROJECT_ADMIN_PASSWORD"]],
+                    cwd=cwd, env=process_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=60, check=False,
+                )
+                if admin.returncode:
+                    raise RuntimeError("Could not provision the Project test administrator")
             if name == "warehouse-api" and warehouse_fixture and database_names.get("warehouse"):
                 seed_warehouse_fixture_user(
                     source_root / "warehouse" / "config.yaml",
@@ -998,19 +1241,12 @@ def start(args: argparse.Namespace) -> int:
                 callback_url = yaml_scalar(sources["router"] / "config.yaml", "identity", "callback_url")
                 app_id = yaml_scalar(sources["router"] / "config.yaml", "identity", "app_id")
                 node_redirect_updates.append(update_node_identity_redirect(app_id, callback_url, node_database))
-        for name in services:
-            if name in middleware_names:
+            if name == "node-api" and "chat" in projects:
+                configure_chat_backend_trust(sources, overrides)
+        for name, port in service_ports.items():
+            if name in MIDDLEWARE_NAMES:
                 continue
-            definition = config["services"].get(name, {})
-            url_key = definition.get("url_key")
-            if url_key:
-                endpoint = urlparse(overrides[url_key])
-                port = endpoint.port
-            else:
-                port = definition.get("port")
-            if not url_key and definition.get("kind") == "product-service":
-                port = int(port) + int(os.environ.get("TESTER_LOCAL_PORT_OFFSET", "10000"))
-            if port and not tcp_ready("127.0.0.1", int(port)):
+            if not tcp_ready("127.0.0.1", port):
                 raise RuntimeError(f"local service {name} is not ready on port {port}")
     except Exception:
         for item in reversed(started):
@@ -1024,6 +1260,8 @@ def start(args: argparse.Namespace) -> int:
                 stop_node_fixture(args.runtime, database["name"])
             elif database["engine"] == "warehouse-postgres":
                 drop_warehouse_test_database(database["name"], sources["warehouse"])
+            elif database["engine"] == "mysql":
+                drop_project_test_database(database["name"])
         raise
     args.state.write_text(json.dumps({"started": started, "env": overrides, "projects": projects, "local_databases": local_databases, "node_redirect_updates": node_redirect_updates}, indent=2) + "\n", encoding="utf-8")
     source_commits = {project: sha for project, sha in shas.items()}
@@ -1038,7 +1276,8 @@ def start(args: argparse.Namespace) -> int:
     }
     args.manifest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     args.manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    exports = {**overrides, **node_test_env, **router_test_env, **warehouse_test_env, "TESTER_LOCAL_SOURCE_MANIFEST": str(args.manifest)}
+    exports = {**overrides, **node_test_env, **router_test_env, **warehouse_test_env, **project_test_env,
+               "TESTER_LOCAL_SOURCE_MANIFEST": str(args.manifest)}
     args.env_output.write_text("".join(f"export {key}={shlex.quote(value)}\n" for key, value in exports.items()), encoding="utf-8")
     args.env_output.chmod(0o600)
     print(f"Started {len(started)} local source services for {', '.join(projects)}")
@@ -1060,6 +1299,8 @@ def stop(args: argparse.Namespace) -> int:
             stop_node_fixture(args.runtime, database.get("name", ""))
         elif database.get("engine") == "warehouse-postgres":
             drop_warehouse_test_database(database.get("name", ""), Path(database["worktree"]) if database.get("worktree") else None)
+        elif database.get("engine") == "mysql":
+            drop_project_test_database(database["name"])
     args.state.unlink(missing_ok=True)
     args.env_output.unlink(missing_ok=True)
     return 0

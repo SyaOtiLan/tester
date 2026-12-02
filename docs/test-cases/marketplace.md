@@ -434,11 +434,12 @@
 ### MP-DATA-042 icon.type=url 时 value 可解析
 - 优先级:P2
 - 类型:DATA
-- 状态:✅ 已实现 — products/marketplace/tests/data.spec.ts:404
-- 前置条件:存在 `icon.type === "url"` 的技能(当前无,作为未来数据护栏)
+- 状态:✅ 已实现 — products/marketplace/tests/data.spec.ts
+- 前置条件:可执行 Marketplace 的目录构建脚本
 - 步骤:
-  1. 断言 `value` 为合法 URL 形状(必要时可选发起 HEAD 请求校验可达)
-- 预期结果:URL 合法且资源可解析;非法/失效链接判定失败
+  1. 使用包含 HTTPS 图标地址的技能夹具生成目录。
+  2. 校验目录中已有的 URL 图标地址。
+- 预期结果:构建产物保留图标配置，所有 URL 图标地址可解析。
 
 ### MP-DATA-043 icon.type=emoji 时 value 为合法 unicode 码点
 - 优先级:P2
@@ -452,11 +453,13 @@
 ### MP-DATA-044 instructions.type=file 时 path 指向存在文件
 - 优先级:P1
 - 类型:DATA
-- 状态:✅ 已实现 — products/marketplace/tests/data.spec.ts:430
-- 前置条件:存在 `instructions.type === "file"` 的技能(当前均为 inline,作为未来数据护栏)
+- 状态:✅ 已实现 — products/marketplace/tests/data.spec.ts
+- 前置条件:可执行 Marketplace 的目录构建脚本
 - 步骤:
-  1. 对 `instructions.path` 相对技能包目录 `existsSync`
-- 预期结果:引用的指令文件存在;悬空引用判定失败
+  1. 使用指令保存在独立文件中的技能夹具生成目录。
+  2. 根据生成的索引定位技能，读取 `instructions.path` 指向的文件。
+  3. 校验目录中已有的文件型指令引用。
+- 预期结果:文件引用在构建后可解析，读取到夹具的原始内容。
 
 ### MP-DATA-045 npx @yeying-community 包有本地源码
 - 优先级:P2

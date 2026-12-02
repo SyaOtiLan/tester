@@ -109,33 +109,33 @@
   2. 观察路由变化
 - 预期结果:被重定向到 `/#/auth?redirect=<原路径>`,仅 `/auth`、`/help`、`/artifacts` 允许免登录访问
 
-### CH-009 登录页展示钱包账号选择与历史
+### CH-009 登录页提供钱包身份和通行证入口
 - 优先级:P1
 - 类型:UI
 - 状态:✅ 已实现 — products/chat/tests/auth-gate.spec.ts
 - 前置条件:进入 `/#/auth`
 - 步骤:
-  1. 观察钱包账号输入框及历史下拉
-- 预期结果:渲染钱包账号输入(`Locale.Auth.Input` 占位)、清除选择按钮;有历史时展示历史账号列表,无历史时显示空态文案
+  1. 在 `/#/auth` 查看登录页标题和登录方式
+- 预期结果为显示钱包身份登录标题、可用的钱包登录按钮和通行证登录切换入口
 
-### CH-010 强制钱包模式下未检测到钱包给出提示
+### CH-010 未安装钱包时提示使用通行证登录
 - 优先级:P1
 - 类型:UI
 - 状态:✅ 已实现 — products/chat/tests/auth-gate.spec.ts
-- 前置条件:`UCAN_LOGIN_FORCE_MODE=wallet`,浏览器未注入 YeYing Wallet
+- 前置条件为浏览器未安装钱包扩展
 - 步骤:
-  1. 加载首页触发钱包检测
-- 预期结果:弹出"未检测到钱包"错误提示(安装/启用扩展指引),`localStorage.hasConnectedWallet=false`,页面无 JS 崩溃
+  1. 在 `/#/auth` 点击钱包身份登录
+- 预期结果为提示未检测到可用的钱包扩展，页面停留在登录路由，通行证切换入口可用
 
-### CH-011 钱包 SIWE 登录成功后进入应用
+### CH-011 钱包身份登录成功后进入应用
 - 优先级:P0
 - 类型:E2E
 - 状态:✅ 已实现 — products/chat/tests/auth-gate.spec.ts
-- 前置条件:注入可签名的 EIP-1193 钱包 shim,或预置有效 UCAN 授权会话
+- 前置条件为真实钱包扩展、已登记 Chat 应用的 Node、Mailpit 和支持该 Node 签发者的 Warehouse
 - 步骤:
-  1. 在 `/#/auth` 选择钱包账号并触发登录/签名
-  2. 等待授权完成
-- 预期结果:`isValidUcanAuthorization()` 为真,自动跳回 `redirect` 目标(默认首页),侧栏渲染登录后布局
+  1. 通过钱包扩展创建并绑定钱包身份，从 Mailpit 读取验证码完成验证
+  2. 在 `/#/auth` 发起钱包身份登录，在钱包中批准授权
+- 预期结果为 Node 完成授权码兑换并颁发 UCAN 会话，返回的 DID 和钱包地址与测试钱包一致，Chat 保存当前 DID、离开登录页并渲染侧栏
 
 ### CH-012 中心化通行证(central UCAN)登录链路
 - 优先级:P1
@@ -147,14 +147,14 @@
   2. 完成回调 `central-ucan-callback`
 - 预期结果:授权请求创建成功并回调换取会话;成功后提示 `钱包身份登录成功`,`getCentralUcanExpiresAt()` 返回有效期
 
-### CH-013 钱包账户与应用账户不一致时给出选择
+### CH-013 在钱包中拒绝身份授权后仍未登录
 - 优先级:P1
-- 类型:UI
+- 类型:E2E
 - 状态:✅ 已实现 — products/chat/tests/auth-gate.spec.ts
-- 前置条件:应用已绑定账户 A,钱包当前账户为 B
+- 前置条件为钱包身份已准备，Chat 当前没有登录会话
 - 步骤:
-  1. 触发登录检测到账户不一致
-- 预期结果:弹出"钱包账户不一致"对话框,展示应用账户与钱包账户,提供"切换/使用该钱包/取消"选项
+  1. 发起钱包身份登录并在扩展中拒绝授权
+- 预期结果为显示登录失败提示，保持登录页，当前身份 DID 为空
 
 ### CH-014 已登录访问 /auth 自动跳回目标页
 - 优先级:P1
@@ -922,7 +922,7 @@
 ### CH-092 ShareGPT 分享导出
 - 优先级:P2
 - 类型:E2E
-- 状态:⬜ 待实现
+- 状态:✅ 已实现 — products/chat/tests/export-share.spec.ts
 - 前置条件:会话含消息
 - 步骤:
   1. 触发 ShareGPT 分享
@@ -930,20 +930,8 @@
 
 ---
 
-## 待实现说明与真实缺陷(2026-09-17)
+## 源码测试依赖
 
-本轮补齐 64 条(A 组 CH-004..050、B 组 CH-051..092),整套 `--project=chat` 在 `PWWORKERS=2`
-下 **52 通过 / 42 跳过 / 0 失败**(跳过含 LLM key/令牌门槛用例)。真实登录为钱包 SIWE→UCAN,
-无 provider key、Router 未充值时模型目录为空,授权用户落到 `/setup`(挂载侧栏)——即真实预期态,
-通过用例如实断言,未伪造流式回复或成功响应。
-
-**剩余 23 条 ⬜ 及受阻原因**
-- 需真实 LLM 响应但当前无 key 且 Router 未充值(spec 已就绪,有 key 即真跑):CH-030..039、041、042 已按"环境门槛跳过"落地为 ✅;**CH-040** 单列 ⬜:合成模型注入会被重定向回 `/setup`,当前构建无法产生"聊天内上游鉴权报错 UI"。
-- 需可用模型/会话方能构造:CH-019(空目录首页直接进 `/setup`)、CH-023/024/026/028(需就绪文本模型建/选/删技能会话)、CH-044/045/046/050(需模型支撑的会话)。
-- 构建内特性缺失/配置固定,无法复现触发态:**CH-047**(本构建无会话级置顶——Pin 为消息级 `Chat.Actions.Pin`,产品差异)、CH-021(无法强制 `llm.models()` 失败,其优雅返回 `[]` 无错误/重试态)、CH-054/055(`/api/config` `needCode:false`,缺码路径不可达)、CH-056(`HIDE_USER_API_KEY` 关闭)、CH-062/063(访问码/自定义模型、系统提示模板不在本构建设置页,位于技能编辑器)、CH-083(`ENABLE_TOOLS` 开启,工具禁用降级不可复现)。
-- 需外部系统/资源:CH-012(中心化 UCAN 通行证外部授权页 + 回调)、CH-085(无 `STABILITY_API_KEY` + Router 未充值,无法真跑出图)、CH-088/089(导出需含消息会话)、CH-092(ShareGPT 外发 `sharegpt.com`)。
-
-**真实缺陷(诚实断言边界,未弱化、未修改产品仓库)**
-1. **force-static 500**:`app/api/[provider]` 与 `app/api/artifacts` 声明 `dynamic = "force-static"` 却读取请求 → 所有已识别 provider 与 artifacts POST/GET 均 500;仅"未知 provider"(仅读 params)分支正常。CH-051/052/057/058/090/091 因此断言"路由已识别 / 非 404 / 不伪造成功",而非真实完成。
-2. **WebDAV PROPFIND 与文档不符**:webdav 代理放行方法为 MKCOL/GET/HEAD/PUT/DELETE,PROPFIND 返回 403(文档暗示支持)。CH-070 如实断言此边界。
-3. **并发下 WorkspaceSyncError**(健壮性):多个携带登录的用例共享同一钱包账号,并发同步至同一 WebDAV workspace 时 SPA 可能停在"Failed to sync account data. Please retry."。可恢复(helper 点击 Reload 重试 + 登录密集用例 `retries:2`,每次重试换新钱包),非用例失败。
+- `CH-030`、`CH-031`、`CH-033`、`CH-088`、`CH-089` 共用本轮 Router 的私人上游连接和限模型令牌。模型使用 Tester 私有环境中的真实账号。用例覆盖流式回复、多轮上下文、重试，以及 Markdown 和 PNG 下载内容。
+- `CH-083` 需要单独以 `CHAT_ENABLE_TOOLS=0` 启动。默认启用工具的源码批次覆盖 `CH-081` 与 `CH-082`。
+- 通行证批准、图像生成、Artifacts 和 ShareGPT 仍需要各自的浏览器流程、上游资源或存储后端。用例的实现和前置条件以相应条目和运行报告为准。

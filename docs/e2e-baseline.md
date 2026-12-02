@@ -62,7 +62,7 @@ WL-E2E-002 使用部署目录 `.env.local` 中的 `WALLET_SEPOLIA_RPC_URL` 与 `
 
 原公开 Hardhat 地址 `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` 已具有 EIP-7702 委托代码。链上追踪显示，一笔转入的 0.05 Sepolia ETH 在同一交易内全额转往另一地址。公网测试账户改为独立生成并保存在 GPU 私有配置中，仓库模板仅包含空配置项。 [已观察到的转入交易](https://sepolia.etherscan.io/tx/0xe373e3557532a0fa9e5cdb7440eab19284e83707c51526d36feabfcc3f5db68c)
 
-WL-E2E-001 的本地 EVM 场景继续执行。新增的公网场景已使用独立开发链验证 UI、签名广播和回执断言，GPU 公网验证等待专用账户充值。
+WL-E2E-001 的本地 EVM 场景继续执行。专用账户充值后，GPU 于 2026-12-01 22:42 以 Tester `6dee72a` 跑完四项目源码回归。Node 61 项、Router 118 项、Wallet 95 项、Warehouse 94 项全部一次通过，合计 368 项，失败、跳过和重试均为 0。WL-E2E-002 由钱包在公网 Sepolia 广播交易，验证了成功回执与收款余额增量。[四项目报告](https://tester.tidukongjian.com/report/runs/2026-12-01_22-42-42+0800/index.html)
 
 ## Node
 

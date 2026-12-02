@@ -21,7 +21,7 @@
     },
     "marketplace": {
       "repositories": ["marketplace"],
-      "services": []
+      "services": ["marketplace-static"]
     },
     "wallet": {
       "repositories": ["wallet", "node", "router", "warehouse"],
@@ -40,20 +40,20 @@
       "services": ["postgresql", "warehouse-api", "warehouse-webdav", "warehouse-admin", "warehouse-web"]
     },
     "chat": {
-      "repositories": ["chat", "router", "warehouse"],
-      "services": ["postgresql", "redis", "chat-web", "router-api", "warehouse-webdav"]
+      "repositories": ["chat", "node", "wallet", "router", "warehouse"],
+      "services": ["postgresql", "redis", "mailpit", "node-api", "chat-web", "router-api", "warehouse-webdav"]
     },
     "social": {
-      "repositories": ["social"],
-      "services": ["mysql", "redis", "social-platform", "social-server", "social-rtc", "social-identity", "social-web"]
+      "repositories": ["social", "node"],
+      "services": ["mysql", "postgresql", "redis", "mailpit", "minio", "node-api", "node-web", "social-platform", "social-server", "social-rtc", "social-identity", "social-web"]
     },
     "project": {
-      "repositories": ["project", "warehouse"],
-      "services": ["mysql", "redis", "postgresql", "project-api", "warehouse-api"]
+      "repositories": ["project", "warehouse", "node"],
+      "services": ["mysql", "redis", "postgresql", "mailpit", "node-api", "node-web", "project-api", "warehouse-api"]
     },
     "orchestrator": {
-      "repositories": ["orchestrator", "router", "warehouse"],
-      "services": ["postgresql", "orchestrator-api", "orchestrator-web", "router-api", "warehouse-api"]
+      "repositories": ["orchestrator", "node", "wallet", "router", "warehouse"],
+      "services": ["postgresql", "redis", "mailpit", "node-api", "orchestrator-api", "orchestrator-web", "router-api", "warehouse-api"]
     },
     "knowledge": {
       "repositories": ["knowledge"],
@@ -78,6 +78,7 @@
     "redis": {"port": 6379, "kind": "middleware"},
     "mysql": {"port": 3306, "kind": "middleware"},
     "mailpit": {"port": 1025, "kind": "middleware"},
+    "minio": {"port": 9000, "kind": "middleware"},
     "node-api": {"url_key": "NODE_API_URL", "default_port": 8100},
     "node-web": {"url_key": "NODE_BASE_URL", "default_port": 8991},
     "router-api": {"url_key": "ROUTER_BASE_URL", "default_port": 3011},
@@ -87,6 +88,7 @@
     "warehouse-admin": {"url_key": "WAREHOUSE_ADMIN_URL", "default_port": 6066},
     "warehouse-web": {"url_key": "WAREHOUSE_BASE_URL", "default_port": 5125},
     "chat-web": {"url_key": "CHAT_BASE_URL", "default_port": 3020},
+    "marketplace-static": {"url_key": "MARKETPLACE_LOCAL_BASE_URL", "default_port": 5080, "kind": "source-only"},
     "social-platform": {"url_key": "SOCIAL_BASE_URL", "default_port": 8888},
     "social-server": {"port": 8878, "kind": "product-service"},
     "social-rtc": {"port": 8890, "kind": "product-service"},

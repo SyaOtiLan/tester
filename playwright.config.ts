@@ -91,6 +91,12 @@ const projects: Project[] = products.map((product: ProductName) => ({
     screenshot: 'only-on-failure',
     video: 'off',
     ...(product === 'chat' ? chatOverrides : {}),
+    ...(product === 'social' ? {
+      launchOptions: {
+        slowMo: SLOW_MO,
+        args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+      },
+    } : {}),
     ...(product === 'project' ? { actionTimeout: 30_000, navigationTimeout: 45_000 } : {}),
     ...(product === 'wallet' ? walletOverrides : {}),
   },

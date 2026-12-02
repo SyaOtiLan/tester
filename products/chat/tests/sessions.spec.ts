@@ -8,23 +8,13 @@
  * create/delete/rename/pin/summary/import are skipped with their reasons.
  */
 import { localizedTitle } from '../../../shared/title';
-import { test, expect, baseURLFor } from '../fixtures';
+import { test, expect } from '../fixtures';
 import { loginWithWallet, waitForSidebar, SIDEBAR } from '../helpers/chat-auth';
 
-function skipIfNoService() {
-  test.skip(!baseURLFor('chat'), 'CHAT_BASE_URL not configured');
-}
-
-// Login drives a live SIWE + workspace-sync bootstrap; the WebDAV sync step is
-// occasionally flaky per fresh wallet, so allow a couple of retries (each retry
-// uses a new wallet).
-test.describe.configure({ retries: 2 });
-
 // CH-043 — the sidebar session list renders items with title and message-count subtitle.
-test(localizedTitle("【会话管理 / UI】 CH-043 会话列表展示与切换", "CH-043 session list renders with count subtitle"), async ({ page }) => {
-  skipIfNoService();
-  test.setTimeout(90_000);
-  await loginWithWallet(page);
+test(localizedTitle("【会话管理 / UI】 CH-043 会话列表展示与切换", "CH-043 session list renders with count subtitle"), async ({ chatWallet }) => {
+  const { page } = chatWallet;
+  await loginWithWallet(chatWallet);
   await expect(page.locator(SIDEBAR).first()).toBeVisible();
   const items = page.locator('[class*="chat-item"]');
   await expect(items.first()).toBeVisible({ timeout: 15_000 });
@@ -35,11 +25,10 @@ test(localizedTitle("【会话管理 / UI】 CH-043 会话列表展示与切换"
 });
 
 // CH-048 — /search-chat renders the search UI and accepts a query.
-test(localizedTitle("【会话管理 / UI】 CH-048 搜索会话 /search-chat", "CH-048 search-chat page accepts a query"), async ({ page }) => {
-  skipIfNoService();
-  test.setTimeout(90_000);
-  await loginWithWallet(page);
-  await page.goto('/#/search-chat');
+test(localizedTitle("【会话管理 / UI】 CH-048 搜索会话 /search-chat", "CH-048 search-chat page accepts a query"), async ({ chatWallet }) => {
+  const { page } = chatWallet;
+  await loginWithWallet(chatWallet);
+  await page.goto(new URL('/#/search-chat', page.url()).href);
   const bar = page.locator('input[class*="search-bar"]');
   await expect(bar).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.window-header-main-title')).toBeVisible();
@@ -49,10 +38,9 @@ test(localizedTitle("【会话管理 / UI】 CH-048 搜索会话 /search-chat", 
 });
 
 // CH-049 — sessions persist across a reload (chat-next-web-store).
-test(localizedTitle("【会话管理 / E2E】 CH-049 会话持久化(刷新后恢复)", "CH-049 sessions persist across reload"), async ({ page }) => {
-  skipIfNoService();
-  test.setTimeout(90_000);
-  await loginWithWallet(page);
+test(localizedTitle("【会话管理 / E2E】 CH-049 会话持久化(刷新后恢复)", "CH-049 sessions persist across reload"), async ({ chatWallet }) => {
+  const { page } = chatWallet;
+  await loginWithWallet(chatWallet);
   await expect(page.locator(SIDEBAR).first()).toBeVisible();
   const items = page.locator('[class*="chat-item"]');
   await expect(items.first()).toBeVisible({ timeout: 15_000 });

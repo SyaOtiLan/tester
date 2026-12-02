@@ -27,7 +27,7 @@ test(
   async ({ page }) => {
     test.skip(!baseURLFor('orchestrator'), 'ORCHESTRATOR_BASE_URL not configured');
     await page.goto('/');
-    await expect(page.getByRole('button', { name: '使用钱包登录' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '连接钱包并继续' })).toBeVisible();
   },
 );
 

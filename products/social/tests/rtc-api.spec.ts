@@ -9,9 +9,8 @@
  * Contract (live):
  *  - GET  /system/config   (accessToken header)
  *      -> Result<{webrtc:{maxChannel, iceServers:[{urls,...}]}}>
- *  - POST /webrtc/private/call?uid=&mode=  — delivers a call offer over the IM
- *      WebSocket to an *online* callee. With no peer connected it returns a
- *      generic {code:500} (see SO-API-063 skip).
+ *  - POST /webrtc/private/call?uid=&mode= delivers the offer to an online
+ *    callee over the IM WebSocket.
  *
  * Env:
  *  - SOCIAL_BASE_URL      platform backend (8888) — RTC URL derived from it
@@ -21,7 +20,8 @@
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor, envFor } from '../fixtures';
 import { request } from '@playwright/test';
-import { newSiweIdentity, type Envelope } from '../helpers/auth';
+import { befriend, newSiweIdentity, type Envelope } from '../helpers/auth';
+import { openOnlineSession } from '../helpers/session';
 
 const platformURL = () => baseURLFor('social');
 const identityURL = () => envFor('social')['SOCIAL_IDENTITY_URL'];
@@ -61,16 +61,56 @@ test(localizedTitle("【音视频通话(RTC 信令) / API】 SO-API-062 RTC 系�
   }
 });
 
-// SO-API-063 (P2) — initiate a 1:1 call signal.
-// DEGRADED SKIP: /webrtc/private/call pushes the call offer to the callee over
-// the IM WebSocket, and only succeeds when the callee is connected. There is no
-// second, WS-connected peer in an automated API run (the SPA's /ws handshake
-// does not complete here either), so the call returns a generic {code:500} for
-// every variant — success cannot be reached without an online peer.
-test(localizedTitle("【音视频通话(RTC 信令) / API】 SO-API-063 发起 1:1 通话信令", "SO-API-063 initiate 1:1 call signal"), async () => {
-  test.skip(
-    true,
-    'A call signal needs a WS-connected callee to succeed; no online peer is ' +
-      'available in an automated run, so /webrtc/private/call returns a generic 500.',
-  );
+test(localizedTitle("【音视频通话(RTC 信令) / API】 SO-API-063 发起 1:1 通话信令", "SO-API-063 delivers a 1:1 offer to the online recipient"), async ({ browser, page }) => {
+  const spaURL = envFor('social')['SOCIAL_WEB_URL'];
+  const platform = platformURL();
+  const identity = identityURL();
+  const signal = rtcURL();
+  test.skip(!spaURL || !platform || !identity || !signal, 'Social SPA, identity, platform and RTC services are required');
+  test.slow();
+
+  const caller = await newSiweIdentity(platform!, identity!);
+  const callee = await newSiweIdentity(platform!, identity!);
+  await befriend(platform!, caller, callee);
+  await openOnlineSession(page, spaURL!, caller.login);
+  const receiver = await browser.newContext();
+  const ctx = await request.newContext({
+    baseURL: signal,
+    extraHTTPHeaders: { accessToken: caller.login.accessToken },
+  });
+  let accepted = false;
+  try {
+    const frames = await openOnlineSession(await receiver.newPage(), spaURL!, callee.login);
+    const offer = await page.evaluate<string>(`(async () => {
+      const peer = new RTCPeerConnection();
+      try {
+        peer.addTransceiver('audio');
+        return JSON.stringify(await peer.createOffer());
+      } finally {
+        peer.close();
+      }
+    })()`);
+    const call = await ctx.post('/webrtc/private/call', {
+      params: { uid: callee.userId, mode: 'voice' },
+      headers: { 'Content-Type': 'application/json' },
+      data: offer,
+    });
+    expect(call.ok()).toBe(true);
+    const body = (await call.json()) as Envelope<unknown>;
+    accepted = body.code === 200;
+    expect(body.code, body.message).toBe(200);
+    await expect.poll(() => frames.find((frame) =>
+      frame.cmd === 3 && frame.data?.type === 100 && frame.data.sendId === caller.userId,
+    )?.data).toMatchObject({ sendId: caller.userId, recvId: callee.userId, content: offer });
+  } finally {
+    try {
+      if (accepted) {
+        const cancel = await ctx.post('/webrtc/private/cancel', { params: { uid: callee.userId } });
+        expect((await cancel.json()).code).toBe(200);
+      }
+    } finally {
+      await ctx.dispose();
+      await receiver.close();
+    }
+  }
 });

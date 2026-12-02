@@ -14,7 +14,9 @@
  */
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor, envFor } from '../fixtures';
-import { newSiweIdentity, platformCtx } from '../helpers/auth';
+import type { Page } from '@playwright/test';
+import { befriend, newSiweIdentity, type Envelope } from '../helpers/auth';
+import { makePng } from '../helpers/media';
 import { seedSession } from '../helpers/session';
 
 const spaURL = () => envFor('social')['SOCIAL_WEB_URL'];
@@ -51,21 +53,11 @@ test(localizedTitle("【前端导航与聊天界面 / E2E】 SO-UI-012 播种会
 });
 
 // SO-UI-017 — end-to-end: open a friend conversation, type, send, see the bubble.
-test(localizedTitle("【前端导航与聊天界面 / E2E】 SO-UI-017 端到端发送文本消息", "SO-UI-017 send a text message end-to-end"), async ({ page }) => {
-  skipIfNoStack();
-  test.slow(); // two SIWE logins + friend setup + SPA hydration
+async function openFriendChat(page: Page) {
   // Set up two mutual friends via the API, then drive the UI as user A.
   const A = await newSiweIdentity(platformURL()!, identityURL()!);
   const B = await newSiweIdentity(platformURL()!, identityURL()!);
-  const ctxA = await platformCtx(platformURL()!, A.login.accessToken);
-  const ctxB = await platformCtx(platformURL()!, B.login.accessToken);
-  try {
-    await ctxA.post(`/friend/add?friendId=${B.userId}`);
-    await ctxB.post(`/friend/add?friendId=${A.userId}`);
-  } finally {
-    await ctxA.dispose();
-    await ctxB.dispose();
-  }
+  await befriend(platformURL()!, A, B);
 
   await seedSession(page, A.login);
   await page.goto(`${spaURL()}/#/home/friend`);
@@ -81,16 +73,91 @@ test(localizedTitle("【前端导航与聊天界面 / E2E】 SO-UI-017 端到端
 
   // Now on the chat view with B active; wait for the ChatBox, then type.
   await expect(page).toHaveURL(/#\/home\/chat$/);
-  await expect(page.locator('.chat-box')).toBeVisible({ timeout: 10_000 });
-  const editor = page.locator('.chat-input-area .edit-container');
-  await expect(editor).toBeVisible({ timeout: 10_000 });
-  const text = `e2e-msg-${Date.now() % 100000}`;
-  await editor.click();
-  await page.keyboard.type(text);
-  await page.keyboard.press('Enter');
+  return page.locator('.chat-box');
+}
 
-  // The sent bubble is inserted optimistically into the ChatBox message list.
-  await expect(page.locator('.chat-box .message-text', { hasText: text })).toBeVisible({
+test(localizedTitle("【前端导航与聊天界面 / E2E】 SO-UI-017 端到端发送文本消息", "SO-UI-017 send a text message end-to-end"), async ({ page }) => {
+  skipIfNoStack();
+  test.slow();
+  const chat = await openFriendChat(page);
+  const editor = chat.locator('.edit-container[contenteditable="true"]');
+  const text = `e2e-msg-${Date.now()}`;
+  await editor.fill(text);
+  await expect(editor).toContainText(text);
+  const [sent] = await Promise.all([
+    page.waitForResponse((response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/message/private/send'),
+    ),
+    chat.getByRole('button', { name: '发送', exact: true }).click(),
+  ]);
+  expect(sent.ok()).toBe(true);
+  const payload = (await sent.json()) as Envelope<{ id: number; content: string }>;
+  expect(payload.code).toBe(200);
+  expect(payload.data.id).toBeGreaterThan(0);
+  expect(payload.data.content).toBe(text);
+
+  await expect(chat.locator('.message-text', { hasText: text })).toBeVisible({
     timeout: 15_000,
   });
+});
+
+test(localizedTitle("【前端导航与聊天界面 / E2E】 SO-UI-018 发送图片/文件/语音消息", "SO-UI-018 send image, file and voice messages"), async ({ page }) => {
+  skipIfNoStack();
+  test.slow();
+  const chat = await openFriendChat(page);
+  const waitForSentMessage = async (type: number, send: () => Promise<void>) => {
+    const [response] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/message/private/send'),
+      ),
+      send(),
+    ]);
+    expect(response.ok()).toBe(true);
+    const body = (await response.json()) as Envelope<{ id: number; type: number; content: string }>;
+    expect(body.code).toBe(200);
+    expect(body.data.id).toBeGreaterThan(0);
+    expect(body.data.type).toBe(type);
+    return JSON.parse(body.data.content);
+  };
+
+  const image = makePng(32, 32);
+  const imageMessage = await waitForSentMessage(1, () =>
+    chat.getByTitle('发送图片').locator('input[type=file]').setInputFiles({
+      name: 'social-e2e.png',
+      mimeType: 'image/png',
+      buffer: image,
+    }),
+  );
+  const imageObject = await page.request.get(imageMessage.originUrl);
+  expect(imageObject.ok()).toBe(true);
+  expect(await imageObject.body()).toEqual(image);
+
+  const file = Buffer.from(`social file fixture ${crypto.randomUUID()}`);
+  const fileMessage = await waitForSentMessage(2, () =>
+    chat.getByTitle('发送文件').locator('input[type=file]').setInputFiles({
+      name: 'social-e2e.txt',
+      mimeType: 'text/plain',
+      buffer: file,
+    }),
+  );
+  expect(fileMessage.name).toBe('social-e2e.txt');
+  const fileObject = await page.request.get(fileMessage.url);
+  expect(fileObject.ok()).toBe(true);
+  expect(await fileObject.body()).toEqual(file);
+
+  await chat.getByTitle('发送语音').click();
+  const recorder = page.getByRole('dialog', { name: '语音录制' });
+  await recorder.getByRole('button', { name: '开始录音' }).click();
+  await expect(recorder.getByText(/时长:\s*[1-9]\d*s/)).toBeVisible({ timeout: 10_000 });
+  await recorder.getByRole('button', { name: '结束录音' }).click();
+  const voiceMessage = await waitForSentMessage(3, () =>
+    recorder.getByRole('button', { name: '立即发送' }).click(),
+  );
+  expect(voiceMessage.duration).toBeGreaterThan(0);
+  const voiceObject = await page.request.get(voiceMessage.url);
+  expect(voiceObject.ok()).toBe(true);
+  const wav = await voiceObject.body();
+  expect(wav.length).toBeGreaterThan(44);
+  expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
 });

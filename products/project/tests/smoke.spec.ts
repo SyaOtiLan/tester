@@ -3,11 +3,10 @@
  *
  * Env vars consumed:
  *   - PROJECT_BASE_URL (default http://localhost:20833)
- *   - APP_DEV_PORT (echoed back to verify env plumbing)
- *   - PROJECT_USER / PROJECT_PASS (optional; gated auth-flow tests)
  */
 import { localizedTitle } from '../../../shared/title';
-import { test, expect, baseURLFor, hasEnv } from '../fixtures';
+import { test, expect, baseURLFor } from '../fixtures';
+import { seedUiSession } from '../helpers/session';
 
 test(localizedTitle("【登录、仪表盘与导航 / UI】 登录页面呈现", "login page renders"), async ({ page }) => {
   test.skip(!baseURLFor('project'), 'PROJECT_BASE_URL not configured');
@@ -36,18 +35,20 @@ test(localizedTitle("【登录、仪表盘与导航 / UI】 登录页面公开�
   await expect(candidates.first()).toBeVisible();
 });
 
-test(localizedTitle("【登录、仪表盘与导航 / UI】 仪表板导航在没有 PROJECT_USER/PASS 的情况下跳过", "dashboard nav skipped without PROJECT_USER/PASS"), () => {
-  test.skip(
-    !hasEnv('PROJECT_USER') || !hasEnv('PROJECT_PASS'),
-    'PROJECT_USER and PROJECT_PASS required for dashboard tests',
-  );
-  expect(true).toBe(true);
+test(localizedTitle("【登录、仪表盘与导航 / E2E】 刷新仪表板保留登录状态", "dashboard retains the signed-in session after reload"), async ({ page }) => {
+  const baseURL = baseURLFor('project');
+  test.skip(!baseURL, 'PROJECT_BASE_URL not configured');
+  await seedUiSession(page, baseURL!);
+  const taskStats = page.getByText('以下是你当前的任务统计数据');
+  await expect(taskStats).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(taskStats).toBeVisible({ timeout: 20_000 });
 });
 
-test(localizedTitle("【登录、仪表盘与导航 / UI】 验证 APP_DEV_PORT 环境变量传递", "APP_DEV_PORT env plumbing check"), () => {
-  // Sanity: when PROJECT_BASE_URL is set the user should also set APP_DEV_PORT
-  // so a developer copy/pasting from .env.example doesn't get surprised.
-  if (baseURLFor('project')) {
-    expect(hasEnv('APP_DEV_PORT')).toBe(true);
-  }
+test(localizedTitle("【登录、仪表盘与导航 / API】 首页返回应用页面", "home responds with an HTML document"), async ({ request }) => {
+  test.skip(!baseURLFor('project'), 'PROJECT_BASE_URL not configured');
+  const root = await request.get('/');
+  expect(root.ok()).toBe(true);
+  expect(root.headers()['content-type']).toContain('text/html');
+  expect(await root.text()).toContain('<script');
 });

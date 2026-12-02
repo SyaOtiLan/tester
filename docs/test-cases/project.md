@@ -1223,11 +1223,12 @@
 ### PJ-123 令牌审计记录
 - 优先级:P2
 - 类型:API
-- 状态:⬜ 待实现（受阻）— 令牌审计接口需 identity("admin");管理员账号被验证码锁定,已在 spec 以 test.skip 记录(products/project/tests/tokens-p2.spec.ts)
-- 前置条件:令牌已被调用
+- 状态:✅ 已实现 — `products/project/tests/admin.spec.ts`，使用源码批次的临时管理员
+- 前置条件:管理员已登录，且加入了测试项目
 - 步骤:
-  1. `GET api/token/admin/audits`
-- 预期结果:`ret=1`,返回令牌调用审计记录
+  1. 创建一个限定测试项目的令牌
+  2. 调用 `GET api/token/admin/audits` 查询当前管理员的 `token.create` 记录
+- 预期结果返回审计记录，关联新令牌的 ID 和名称，操作结果为成功
 
 ### PJ-124 使用 AK/SK 头鉴权调用受限接口
 - 优先级:P2
@@ -1254,7 +1255,7 @@
 ### PJ-126 管理员获取会员列表
 - 优先级:P1
 - 类型:API
-- 状态:✅ 已实现 — products/project/tests/admin.spec.ts(管理员端点环境限制:PROJECT_ADMIN_EMAIL 登录被验证码锁定,无法取得管理员会话,已在 spec 中清晰跳过)
+- 状态:✅ 已实现 — `products/project/tests/admin.spec.ts`，使用源码批次的临时管理员
 - 前置条件:以管理员登录
 - 步骤:
   1. `GET api/users/lists`
@@ -1263,7 +1264,7 @@
 ### PJ-127 管理员创建用户
 - 优先级:P1
 - 类型:API
-- 状态:✅ 已实现 — products/project/tests/admin.spec.ts(管理员端点环境限制:PROJECT_ADMIN_EMAIL 登录被验证码锁定,无法取得管理员会话,已在 spec 中清晰跳过)
+- 状态:✅ 已实现 — `products/project/tests/admin.spec.ts`，使用源码批次的临时管理员
 - 前置条件:以管理员登录
 - 步骤:
   1. `POST api/users/createuser` 提交新用户信息
@@ -1273,7 +1274,7 @@
 ### PJ-128 管理员批量导入预览/导入
 - 优先级:P1
 - 类型:API
-- 状态:✅ 已实现 — products/project/tests/admin.spec.ts(管理员端点环境限制:PROJECT_ADMIN_EMAIL 登录被验证码锁定,无法取得管理员会话,已在 spec 中清晰跳过)
+- 状态:✅ 已实现 — `products/project/tests/admin.spec.ts`，使用源码批次的临时管理员
 - 前置条件:以管理员登录
 - 步骤:
   1. `POST api/users/import/preview` 上传表格预览
@@ -1283,12 +1284,13 @@
 ### PJ-129 部门列表增删改
 - 优先级:P2
 - 类型:API
-- 状态:⬜ 待实现（受阻）— 部门增删改需 auth("admin");管理员账号被验证码锁定,已在 spec 以 test.skip 记录(products/project/tests/search-p2.spec.ts)
+- 状态:✅ 已实现 — `products/project/tests/admin.spec.ts`，使用源码批次的临时管理员
 - 前置条件:以管理员登录
 - 步骤:
   1. `api/users/department/add` 新建部门
   2. `api/users/department/list` 查看
-  3. `api/users/department/del` 删除
+  3. `api/users/department/add` 携带部门 ID 更名
+  4. `api/users/department/del` 删除，并确认列表中已移除该部门
 - 预期结果:部门增删改全链路成功
 
 ### PJ-130 非管理员访问管理员接口被拒

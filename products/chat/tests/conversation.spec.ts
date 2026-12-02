@@ -1,76 +1,259 @@
-/**
- * chat — LLM conversation cases (CH-030..CH-042).
- *
- * Every case here needs either a live streamed model response or a conversation
- * that already contains messages. Both require a usable text (or vision) model.
- * In this environment the account has no funded Router token and no provider key
- * is configured, so the model catalog is empty and the app routes an authorised
- * user to /setup — the chat compose view (input box, Send, message actions) is
- * never reachable. Per the task rules we skip these cleanly with a precise
- * reason rather than fabricate a streamed reply.
- *
- * If a real model becomes available these should be implemented as true tests;
- * the skip predicate documents exactly what unblocks each one.
- */
+import { randomBytes } from 'node:crypto';
 import { localizedTitle } from '../../../shared/title';
-import { test, baseURLFor, hasEnv } from '../fixtures';
+import { test, expect } from '../fixtures';
+import { liveTest } from '../helpers/live-conversation';
 
-// True when neither a provider key is present nor a usable model is expected.
-// (Router returns an empty catalog without a funded token; there is no reliable
-// way to detect a usable model without first logging in and reaching /chat,
-// which itself requires the model. So we gate on provider keys, which are the
-// documented enabling condition for this whole section — see chat.md §五.)
-const NO_MODEL =
-  !baseURLFor('chat') || (!hasEnv('OPENAI_API_KEY') && !hasEnv('ANTHROPIC_API_KEY'));
+const LLM_REASON = 'requires a dedicated live conversation scenario with an upstream model';
 
-const LLM_REASON =
-  'requires a live model response (no OPENAI_API_KEY/ANTHROPIC_API_KEY and no funded Router token; empty model catalog routes to /setup, so the chat compose/message UI is unreachable).';
+liveTest.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
-test.beforeEach(() => {
-  test.skip(NO_MODEL, LLM_REASON);
-});
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / E2E】 CH-030 发送消息获得流式回复',
+    'CH-030 send message gets streamed reply',
+  ),
+  async ({ liveConversation }) => {
+    await liveConversation.start('Reply with exactly the word green.');
+    await expect(liveConversation.reply(/^green[.!]?$/i)).toBeVisible({ timeout: 45_000 });
+  },
+);
 
-// These would become real tests once a text/vision model is available. Until
-// then the beforeEach guard skips them; each block documents its own specifics.
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-030 发送消息获得流式回复", "CH-030 send message gets streamed reply"), async () => {
-  test.skip(true, LLM_REASON + ' Would assert SSE token-by-token append into the assistant bubble.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-031 多轮上下文连续对话", "CH-031 multi-turn context continuity"), async () => {
-  test.skip(true, LLM_REASON + ' Would assert the 2nd reply reflects prior-turn context.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-032 流式过程中\"停止响应\"中断", "CH-032 stop streaming mid-response"), async () => {
-  test.skip(true, LLM_REASON + ' Would assert Stop aborts the request and keeps partial content.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-033 重试/重新生成回复", "CH-033 retry / regenerate reply"), async () => {
-  test.skip(true, LLM_REASON + ' Would assert Retry re-requests on the same context.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-034 编辑已发送消息并重发", "CH-034 edit a sent message and resend"), async () => {
-  test.skip(true, LLM_REASON + ' Would need an existing user message in a live session.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / UI】 CH-035 删除单条消息", "CH-035 delete a single message"), async () => {
-  test.skip(true, LLM_REASON + ' Would need a session containing messages.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / UI】 CH-036 复制消息内容", "CH-036 copy message content"), async () => {
-  test.skip(true, LLM_REASON + ' Would need an assistant reply to copy.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / UI】 CH-037 会话内切换模型", "CH-037 switch model within a conversation"), async () => {
-  test.skip(true, LLM_REASON + ' Would need multiple available models and an open chat.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / UI】 CH-038 Markdown/代码块渲染", "CH-038 markdown / code block rendering"), async () => {
-  test.skip(true, LLM_REASON + ' Would need an assistant reply containing markdown/code.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-039 上传图片进行多模态提问", "CH-039 multimodal image-upload question"), async () => {
-  test.skip(true, LLM_REASON + ' Additionally needs a VISION_MODELS-capable model.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-040 无效/错误 API Key 时优雅报错", "CH-040 invalid/wrong API key graceful error"), async () => {
-  test.skip(
-    true,
-    'reaching the chat Send action requires a usable text model; with an empty catalog and no provider key the app stays on /setup, and injecting a synthetic model routes back to /setup and destabilises workspace sync. Cannot deterministically produce the in-chat upstream-auth error UI here.',
-  );
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / UI】 CH-041 清除当前会话上下文", "CH-041 clear current conversation context"), async () => {
-  test.skip(true, LLM_REASON + ' Would need a multi-message session to insert a clear divider.');
-});
-test(localizedTitle("【LLM 会话(依赖 key/令牌) / E2E】 CH-042 历史过长自动摘要压缩", "CH-042 auto-summary compression of long history"), async () => {
-  test.skip(true, LLM_REASON + ' Additionally needs SUMMARIZE_MODEL and an over-threshold history.');
-});
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / E2E】 CH-031 多轮上下文连续对话',
+    'CH-031 multi-turn context continuity',
+  ),
+  async ({ chatWallet, liveConversation }) => {
+    const planetName = `Orba-${randomBytes(4).toString('hex')}`;
+    await liveConversation.start(
+      `In this fictional story the planet is called ${planetName}. Reply only "acknowledged".`,
+    );
+    await expect(liveConversation.reply(/^acknowledged[.!]?$/i)).toBeVisible({ timeout: 45_000 });
+    const input = chatWallet.page.locator('#chat-input');
+    await input.fill('What is the name of the planet in this story? Reply with only its name.');
+    await liveConversation.send(() => input.press('Enter'));
+    await expect(liveConversation.reply(new RegExp(`^${planetName}[.!]?$`, 'i'))).toBeVisible({
+      timeout: 45_000,
+    });
+  },
+);
+
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / E2E】 CH-032 流式过程中"停止响应"中断',
+    'CH-032 stop streaming mid-response',
+  ),
+  async ({ chatWallet, liveConversation }) => {
+    const { page } = chatWallet;
+    const input = page.locator('textarea[class*="launch-input"]');
+    await input.fill('Write a long numbered list with at least 300 items. Start now.');
+    await liveConversation.send(() => input.press('Enter'));
+
+    const assistantMessage = page
+      .locator('[class*="chat-message-container"]')
+      .filter({ has: page.locator('[class*="chat-model-name"]') })
+      .last();
+    await assistantMessage.hover();
+    const stop = assistantMessage
+      .locator('[class*="chat-input-action"]')
+      .filter({ hasText: /^Stop$/ });
+    await expect(stop).toBeVisible({ timeout: 15_000 });
+    await stop.click();
+    await expect(stop).toHaveCount(0, { timeout: 15_000 });
+    await expect(assistantMessage.locator('[class*="chat-message-item"]')).not.toBeEmpty();
+  },
+);
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / E2E】 CH-033 重试/重新生成回复',
+    'CH-033 retry / regenerate reply',
+  ),
+  async ({ chatWallet, liveConversation }) => {
+    const prompt = 'Reply with exactly the word violet.';
+    await liveConversation.start(prompt);
+    const reply = liveConversation.reply(/^violet[.!]?$/i);
+    await expect(reply).toBeVisible({ timeout: 45_000 });
+    const message = chatWallet.page
+      .locator('[class*="chat-message-container"]')
+      .filter({ has: chatWallet.page.getByText(/^violet[.!]?$/i) });
+    await message.hover();
+    const retry = message
+      .locator('[class*="chat-input-action"].clickable')
+      .filter({ has: chatWallet.page.getByText('Retry', { exact: true }) });
+    await liveConversation.send(() => retry.click());
+    await expect(reply).toBeVisible({ timeout: 45_000 });
+    await expect(
+      chatWallet.page.locator('[class*="chat-message-item"]').getByText(prompt, { exact: true }),
+    ).toHaveCount(1);
+  },
+);
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / E2E】 CH-034 编辑已发送消息并重发',
+    'CH-034 edit a sent message and resend',
+  ),
+  async ({ chatWallet, liveConversation }) => {
+    const { page } = chatWallet;
+    await liveConversation.start('Reply with exactly the word violet.');
+
+    const oldPrompt = 'Reply with exactly the word violet.';
+    const updatedPrompt = 'Reply with exactly the word amber.';
+    const userMessage = page.locator('[class*="chat-message-user"]').filter({ hasText: oldPrompt });
+    await userMessage.hover();
+    await userMessage.getByRole('button', { name: /Edit/i }).click();
+
+    const editDialog = page.locator('.modal-mask').last();
+    await editDialog.locator('textarea').fill(updatedPrompt);
+    await editDialog.getByRole('button', { name: /Confirm|确认/ }).click();
+    await expect(userMessage).toContainText(updatedPrompt);
+
+    const retry = userMessage
+      .locator('[class*="chat-input-action"]')
+      .filter({ hasText: /^Retry$/ });
+    await liveConversation.send(() => retry.click());
+    await expect(liveConversation.reply(/^amber[.!]?$/i)).toBeVisible({ timeout: 45_000 });
+  },
+);
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / UI】 CH-035 删除单条消息',
+    'CH-035 delete a single message',
+  ),
+  async ({ chatWallet, liveConversation }) => {
+    const { page } = chatWallet;
+    const answer = 'Reply with exactly the word teal.';
+    await liveConversation.start(answer);
+    const assistantMessage = page
+      .locator('[class*="chat-message-container"]')
+      .filter({ has: liveConversation.reply(/^teal[.!]?$/i) })
+      .last();
+    await assistantMessage.hover();
+    await assistantMessage
+      .locator('[class*="chat-input-action"]')
+      .filter({ hasText: /^Delete$/ })
+      .click();
+    await expect(liveConversation.reply(/^teal[.!]?$/i)).toHaveCount(0);
+  },
+);
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / UI】 CH-036 复制消息内容',
+    'CH-036 copy message content',
+  ),
+  async ({ chatWallet, liveConversation }) => {
+    const { page } = chatWallet;
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await liveConversation.start('Reply with exactly the word indigo.');
+
+    const assistantMessage = page
+      .locator('[class*="chat-message-container"]')
+      .filter({ has: liveConversation.reply(/^indigo[.!]?$/i) })
+      .last();
+    await assistantMessage.hover();
+    await assistantMessage
+      .locator('[class*="chat-input-action"]')
+      .filter({ hasText: /^Copy$/ })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (
+            navigator as unknown as {
+              clipboard: { readText: () => Promise<string> };
+            }
+          ).clipboard.readText(),
+        ),
+      )
+      .toBe('indigo');
+  },
+);
+test(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / UI】 CH-037 会话内切换模型',
+    'CH-037 switch model within a conversation',
+  ),
+  async () => {
+    test.skip(true, LLM_REASON + ' Would need multiple available models and an open chat.');
+  },
+);
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / UI】 CH-038 Markdown/代码块渲染',
+    'CH-038 markdown / code block rendering',
+  ),
+  async ({ chatWallet, liveConversation }) => {
+    const { page } = chatWallet;
+    await liveConversation.start(
+      'Return a short TypeScript code block that declares `const answer = 42;` and no other text.',
+    );
+    const assistantMessage = page
+      .locator('[class*="chat-message-container"]')
+      .filter({ has: page.locator('[class*="chat-model-name"]') })
+      .last();
+    await expect(assistantMessage.locator('pre code')).toContainText('const answer = 42');
+  },
+);
+test(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / E2E】 CH-039 上传图片进行多模态提问',
+    'CH-039 multimodal image-upload question',
+  ),
+  async () => {
+    test.skip(true, LLM_REASON + ' Additionally needs a VISION_MODELS-capable model.');
+  },
+);
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / E2E】 CH-040 无效/错误 API Key 时优雅报错',
+    'CH-040 invalid/wrong API key graceful error',
+  ),
+  async ({ chatWallet }) => {
+    const { page } = chatWallet;
+    await page.route(/\/(?:chat\/completions|responses)$/, async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: { message: 'Incorrect API key provided', type: 'invalid_api_key' },
+        }),
+      });
+    });
+
+    const input = page.locator('textarea[class*="launch-input"]');
+    await input.fill('This request should show the upstream authentication error.');
+    const failedResponse = page.waitForResponse((response) =>
+      /\/(?:chat\/completions|responses)$/.test(new URL(response.url()).pathname),
+    );
+    await input.press('Enter');
+    expect((await failedResponse).status()).toBe(401);
+    await expect(page.getByText(/Incorrect API key provided|invalid_api_key/i)).toBeVisible({
+      timeout: 15_000,
+    });
+  },
+);
+liveTest(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / UI】 CH-041 清除当前会话上下文',
+    'CH-041 clear current conversation context',
+  ),
+  async ({ chatWallet, liveConversation }) => {
+    const { page } = chatWallet;
+    await liveConversation.start('Reply with exactly the word context.');
+    await page.keyboard.press('Control+Shift+Backspace');
+    const divider = page.locator('[class*="clear-context"]');
+    await expect(divider).toBeVisible();
+    await expect(divider).toContainText(/Clear|清除/);
+  },
+);
+test(
+  localizedTitle(
+    '【LLM 会话(依赖 key/令牌) / E2E】 CH-042 历史过长自动摘要压缩',
+    'CH-042 auto-summary compression of long history',
+  ),
+  async () => {
+    test.skip(
+      true,
+      LLM_REASON + ' Additionally needs SUMMARIZE_MODEL and an over-threshold history.',
+    );
+  },
+);

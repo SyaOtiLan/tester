@@ -29,14 +29,14 @@ export function readText(rel: string): string {
   return readFileSync(file, 'utf8');
 }
 
-/** Recursively list absolute paths of every file under `dir`, skipping .git. */
+/** Recursively list visible source files, excluding dependency directories. */
 export function walk(dir: string): string[] {
   let out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     // The reader keeps its installed VitePress dependencies in-tree for local
     // preview. They are generated third-party documentation, not Book
     // content, and must not participate in repository quality checks.
-    if (entry.name === '.git' || entry.name === 'node_modules') continue;
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
     const p = join(dir, entry.name);
     if (entry.isDirectory()) out = out.concat(walk(p));
     else out.push(p);
@@ -72,7 +72,7 @@ export interface MdLink {
 
 /** All `[text](url)` links (code fences stripped, images excluded). */
 export function parseLinks(text: string): MdLink[] {
-  const stripped = stripFences(text);
+  const stripped = stripFences(text).replace(/(`+)([^\n]*?)\1(?!`)/g, '');
   const re = /(!?)\[([^\]]*)\]\(([^)]+)\)/g;
   const out: MdLink[] = [];
   let m: RegExpExecArray | null;

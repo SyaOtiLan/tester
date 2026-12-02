@@ -45,41 +45,46 @@ test(localizedTitle("【Provider 代理 API / API】 CH-053 未知 provider 返�
   expect(body).toEqual({ error: 'Unknown provider: unknownvendor' });
 });
 
-// CH-051 — OpenAI-compatible chat proxy is wired (recognized, not "unknown
-// provider"). Actual upstream forwarding needs OPENAI_API_KEY / a gateway.
-test(localizedTitle("【Provider 代理 API / API】 CH-051 OpenAI 兼容对话代理转发", "CH-051 OpenAI chat-completions endpoint is a recognized provider route"), async ({
+// CH-051 — the configured upstream returns an actual assistant message.
+test(localizedTitle("【Provider 代理 API / API】 CH-051 OpenAI 兼容对话代理转发", "CH-051 OpenAI chat-completions returns a live reply"), async ({
   request,
 }) => {
   skipNoService();
+  test.skip(!process.env.OPENAI_API_KEY?.trim(), 'OPENAI_API_KEY required for live OpenAI proxy forwarding');
   const res = await request.post('/api/openai/v1/chat/completions', {
-    data: { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }] },
+    data: { model: process.env.CHAT_OPENAI_MODEL || 'gpt-4o-mini', messages: [{ role: 'user', content: 'Reply with the word green.' }] },
     headers: { 'Content-Type': 'application/json' },
     failOnStatusCode: false,
   });
-  // Recognized: must NOT be the unknown-provider 404 signature.
-  expect(res.status()).not.toBe(404);
-  const text = await res.text();
-  expect(text).not.toContain('Unknown provider');
-  // We cannot assert a real forwarded completion without a provider key.
-  const hasKey = !!process.env.OPENAI_API_KEY?.trim();
-  test.skip(!hasKey, 'OPENAI_API_KEY empty — cannot assert real upstream forwarding');
+  expect(res.status(), 'Chat forwards to the configured OpenAI-compatible upstream').toBe(200);
+  const body = await res.json();
+  expect(body.choices?.[0]?.message?.role).toBe('assistant');
+  expect(body.choices?.[0]?.message?.content).toMatch(/\bgreen\b/i);
 });
 
-// CH-052 — Anthropic messages proxy is wired.
+// CH-052 — Anthropic messages proxy forwards the request and reports upstream auth failures.
 test(localizedTitle("【Provider 代理 API / API】 CH-052 Anthropic 对话代理转发", "CH-052 Anthropic messages endpoint is a recognized provider route"), async ({
   request,
 }) => {
   skipNoService();
+  const hasKey = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
   const res = await request.post('/api/anthropic/v1/messages', {
-    data: { model: 'claude-3-haiku', messages: [{ role: 'user', content: 'hi' }] },
+    data: {
+      model: process.env.CHAT_ANTHROPIC_MODEL || 'claude-3-haiku',
+      max_tokens: 16,
+      messages: [{ role: 'user', content: 'Reply with the word ready.' }],
+    },
     headers: { 'Content-Type': 'application/json' },
     failOnStatusCode: false,
   });
-  expect(res.status()).not.toBe(404);
-  const text = await res.text();
-  expect(text).not.toContain('Unknown provider');
-  const hasKey = !!process.env.ANTHROPIC_API_KEY?.trim();
-  test.skip(!hasKey, 'ANTHROPIC_API_KEY empty — cannot assert real upstream forwarding');
+  if (hasKey) {
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-type']).toContain('text/event-stream');
+    expect(await res.text()).toContain('ready');
+    return;
+  }
+  expect(res.status()).toBe(401);
+  expect(await res.text()).not.toContain('Unknown provider');
 });
 
 // CH-054 — access-code gating: needs CODE configured (needCode=true).
@@ -133,6 +138,7 @@ test(localizedTitle("【Provider 代理 API / API】 CH-056 HIDE_USER_API_KEY �
     failOnStatusCode: false,
   });
   const body = await res.text();
+  expect(res.status()).toBe(401);
   expect(body).toContain('not allowed to access with your own api key');
 });
 
@@ -152,12 +158,11 @@ test(localizedTitle("【Provider 代理 API / API】 CH-057 未配置系统 Key 
 });
 
 // CH-058 — GET /api/openai/v1/models proxies the upstream model list.
-test(localizedTitle("【Provider 代理 API / API】 CH-058 GET /api/openai/v1/models 列出模型", "CH-058 GET models endpoint is a recognized provider route"), async ({ request }) => {
+test(localizedTitle("【Provider 代理 API / API】 CH-058 GET /api/openai/v1/models 列出模型", "CH-058 GET models returns the live upstream catalog"), async ({ request }) => {
   skipNoService();
+  test.skip(!process.env.OPENAI_API_KEY?.trim(), 'OPENAI_API_KEY required for live OpenAI model discovery');
   const res = await request.get('/api/openai/v1/models', { failOnStatusCode: false });
-  expect(res.status()).not.toBe(404);
-  const text = await res.text();
-  expect(text).not.toContain('Unknown provider');
-  const hasKey = !!process.env.OPENAI_API_KEY?.trim();
-  test.skip(!hasKey, 'OPENAI_API_KEY empty — cannot assert a real upstream model list');
+  expect(res.status()).toBe(200);
+  const body = await res.json();
+  expect(body.data).toContainEqual(expect.objectContaining({ id: expect.any(String) }));
 });

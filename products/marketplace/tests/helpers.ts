@@ -19,6 +19,10 @@ export function repoPath(): string {
   );
 }
 
+export function catalogBaseURL(): string {
+  return (process.env.MARKETPLACE_LOCAL_BASE_URL || process.env.MARKETPLACE_BASE_URL || '').replace(/\/$/, '');
+}
+
 export function abs(rel: string): string {
   return resolve(repoPath(), rel);
 }

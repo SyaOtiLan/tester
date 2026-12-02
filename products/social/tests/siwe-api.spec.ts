@@ -25,7 +25,6 @@ import {
   issueNonce,
   buildSiweMessage,
   siweLogin,
-  SIWE_DOMAIN,
   type Envelope,
   type LoginVO,
 } from '../helpers/auth';
@@ -74,7 +73,6 @@ test(localizedTitle("【Web3 身份认证(SIWE / web3-identity) / API】 SO-API-
     const impostor = Wallet.createRandom();
     const nonceEnv = await issueNonce(ctx, wallet.address, '1');
     const message = buildSiweMessage({
-      domain: SIWE_DOMAIN,
       address: wallet.address,
       nonce: nonceEnv.data.nonce,
       chainId: nonceEnv.data.chainId,

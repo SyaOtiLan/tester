@@ -1,49 +1,27 @@
-/**
- * knowledge — user-perspective baseline.
- *
- * Minimum user-flow coverage that any knowledge e2e deployment should hit:
- *
- *   1. landing renders the knowledge (FastAPI + Vite) home
- *   2. navigation surfaces at least one link or menu entry
- *   3. auth or wallet-connect affordance is discoverable in the DOM
- *
- * All three skip when `KNOWLEDGE_BASE_URL` is unset. When knowledge
- * (currently down on :5173) comes up, these will start passing without
- * code changes. Note: knowledge's preferred port collides with warehouse
- * (5173); only one of them can run at a time.
- */
 import { localizedTitle } from '../../../shared/title';
 import { test, expect, baseURLFor } from '../fixtures';
 
-function skipIfNoService() {
+test.beforeEach(async ({ page }) => {
   test.skip(!baseURLFor('knowledge'), 'KNOWLEDGE_BASE_URL not configured');
-}
-
-test(localizedTitle("【知识库与导航 / UI】 知识库首页正常渲染", "landing renders the knowledge home"), async ({ page }) => {
-  skipIfNoService();
   await page.goto('/');
-  await expect(page.locator('body')).toBeVisible();
-  const text = (await page.locator('body').innerText()).trim();
-  expect(text.length).toBeGreaterThan(50);
 });
 
-test(localizedTitle("【知识库与导航 / UI】 导航中至少显示一个链接或菜单入口", "navigation surfaces at least one link or menu entry"), async ({ page }) => {
-  skipIfNoService();
-  await page.goto('/');
-  // SPA mounts may not have rendered every header link to "visible"
-  // yet. Assert DOM-attached, which matches what a user perceives:
-  // an entry to navigate to.
-  const entries = page.locator('a[href], [role="link"], [role="menuitem"]');
-  expect(await entries.count()).toBeGreaterThan(0);
+test(localizedTitle('【知识库与导航 / UI】 KN-UI-003 首页展示 Knowledge 工作流', 'KN-UI-003 landing shows the Knowledge workflow'), async ({ page }) => {
+  await expect(page.getByRole('list', { name: 'Knowledge 工作流' })).toBeVisible();
 });
 
-test(localizedTitle("【知识库与导航 / UI】 可找到身份验证或钱包连接入口", "auth or wallet-connect affordance is discoverable"), async ({ page }) => {
-  skipIfNoService();
-  await page.goto('/');
-  // Loose: any input field, button, or link. Asserting DOM-attached
-  // (not visible) — Element Plus and similar frameworks wrap `<input>`
-  // in hidden containers, so visibility checks are fragile. The user's
-  // perception is just "is there something here to interact with".
-  const affordance = page.locator('input, button, a, [role="button"], [role="link"]');
-  expect(await affordance.count()).toBeGreaterThan(0);
+test(localizedTitle('【知识库与导航 / UI】 KN-UI-004 默认提供钱包登录', 'KN-UI-004 wallet sign-in is available by default'), async ({ page }) => {
+  await expect(page.getByRole('button', { name: '钱包身份' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '连接钱包并继续' })).toBeEnabled();
+});
+
+test(localizedTitle('【登录页 / UI】 KN-UI-005 可切换到夜莺通行证并切回钱包', 'KN-UI-005 switch between Passport and wallet sign-in'), async ({ page }) => {
+  const passport = page.getByRole('button', { name: '夜莺通行证', exact: true });
+  const wallet = page.getByRole('button', { name: '钱包身份' });
+  await passport.click();
+  await expect(passport).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '打开夜莺通行证' })).toBeVisible();
+  await wallet.click();
+  await expect(wallet).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '连接钱包并继续' })).toBeVisible();
 });

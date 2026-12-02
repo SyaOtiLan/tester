@@ -8,6 +8,9 @@
  * The verifier accepts any case for the address field; we use lowercase.
  */
 import { request } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { Wallet } from 'ethers';
 import { envFor } from '../../../shared/env';
 
@@ -25,6 +28,11 @@ export interface RouterTokens {
 const tokenCache = new Map<string, RouterTokens>();
 const tokenRequests = new Map<string, Promise<RouterTokens>>();
 
+interface RouterAuthCacheFile {
+  version: 1;
+  tokens: Record<string, RouterTokens>;
+}
+
 function tokenCacheKey(baseURL: string, privateKey: string): string {
   return `${baseURL.replace(/\/$/, '')}|${privateKey.toLowerCase()}`;
 }
@@ -40,6 +48,102 @@ function cachedToken(key: string): RouterTokens | undefined {
   return undefined;
 }
 
+function persistedTokenKey(baseURL: string, address: string): string {
+  return createHash('sha256')
+    .update(`${baseURL.replace(/\/$/, '')}|${address.toLowerCase()}`)
+    .digest('hex');
+}
+
+async function readPersistedToken(key: string): Promise<RouterTokens | undefined> {
+  const cachePath = process.env.ROUTER_TEST_AUTH_CACHE_PATH?.trim();
+  if (!cachePath) return undefined;
+
+  try {
+    const cache = JSON.parse(await readFile(cachePath, 'utf8')) as Partial<RouterAuthCacheFile>;
+    const value = cache.tokens?.[key];
+    if (
+      value &&
+      typeof value.token === 'string' &&
+      typeof value.userId === 'string' &&
+      typeof value.address === 'string' &&
+      typeof value.expiresAt === 'number' &&
+      value.expiresAt > Math.floor(Date.now() / 1000) + 60
+    ) {
+      return value;
+    }
+  } catch {
+    // A missing or stale cache is equivalent to no cached token.
+  }
+  return undefined;
+}
+
+async function writePersistedToken(key: string, value: RouterTokens): Promise<void> {
+  const cachePath = process.env.ROUTER_TEST_AUTH_CACHE_PATH?.trim();
+  if (!cachePath) return;
+
+  let cache: RouterAuthCacheFile = { version: 1, tokens: {} };
+  try {
+    const existing = JSON.parse(await readFile(cachePath, 'utf8')) as Partial<RouterAuthCacheFile>;
+    if (existing.version === 1 && existing.tokens) {
+      cache = { version: 1, tokens: existing.tokens };
+    }
+  } catch {
+    // Replace an absent or invalid cache with a fresh versioned file.
+  }
+
+  cache.tokens[key] = value;
+  await mkdir(dirname(cachePath), { recursive: true, mode: 0o700 });
+  const temporaryPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(temporaryPath, JSON.stringify(cache), { mode: 0o600 });
+  await rename(temporaryPath, cachePath);
+}
+
+async function loginWithBatchCache(
+  baseURL: string,
+  privateKey: string,
+  key: string,
+): Promise<RouterTokens> {
+  const cachePath = process.env.ROUTER_TEST_AUTH_CACHE_PATH?.trim();
+  if (!cachePath) return loginWithWalletFresh(baseURL, privateKey);
+
+  await mkdir(dirname(cachePath), { recursive: true, mode: 0o700 });
+  const lockPath = `${cachePath}.lock`;
+  let lock;
+  const deadline = Date.now() + 30_000;
+
+  while (!lock && Date.now() < deadline) {
+    const cached = await readPersistedToken(key);
+    if (cached) return cached;
+
+    try {
+      lock = await open(lockPath, 'wx', 0o600);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      try {
+        const lockInfo = await stat(lockPath);
+        if (Date.now() - lockInfo.mtimeMs > 120_000) await unlink(lockPath);
+      } catch {
+        // The lock may have been released while checking its age.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  if (!lock) throw new Error('Timed out waiting for the shared Router auth cache lock');
+
+  try {
+    const cached = await readPersistedToken(key);
+    if (cached) return cached;
+
+    const tokens = await loginWithWalletFresh(baseURL, privateKey);
+    await writePersistedToken(key, tokens);
+    return tokens;
+  } finally {
+    await lock.close();
+    await unlink(lockPath).catch(() => {});
+  }
+}
+
 export async function loginWithWallet(baseURL: string, privateKey: string): Promise<RouterTokens> {
   const cacheKey = tokenCacheKey(baseURL, privateKey);
   const cached = cachedToken(cacheKey);
@@ -48,7 +152,9 @@ export async function loginWithWallet(baseURL: string, privateKey: string): Prom
   const pending = tokenRequests.get(cacheKey);
   if (pending) return pending;
 
-  const requestPromise = loginWithWalletFresh(baseURL, privateKey);
+  const address = new Wallet(privateKey).address.toLowerCase();
+  const persistedKey = persistedTokenKey(baseURL, address);
+  const requestPromise = loginWithBatchCache(baseURL, privateKey, persistedKey);
   tokenRequests.set(cacheKey, requestPromise);
   try {
     const tokens = await requestPromise;
